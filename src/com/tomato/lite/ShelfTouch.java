@@ -113,7 +113,34 @@ final class ShelfTouch {
             if ("toString".equals(n)) {
                 return "ShelfTouch";
             }
-            // onTouchEvent / onRequestDisallowInterceptTouchEvent 都不需要做事
+            // onTouchEvent / onRequestDisallowInterceptTouchEvent 都是 void，返回 null 就够。
+            // 但接口要是多出一个返回基本类型的方法，代理拿到 null 会直接抛 NPE（拆箱失败），
+            // 那一下就崩在宿主里了。所以按返回类型给个默认值兜住。
+            Class<?> rt = m.getReturnType();
+            if (rt == boolean.class) {
+                return Boolean.FALSE;
+            }
+            if (rt == int.class) {
+                return Integer.valueOf(0);
+            }
+            if (rt == long.class) {
+                return Long.valueOf(0L);
+            }
+            if (rt == float.class) {
+                return Float.valueOf(0f);
+            }
+            if (rt == double.class) {
+                return Double.valueOf(0d);
+            }
+            if (rt == short.class) {
+                return Short.valueOf((short) 0);
+            }
+            if (rt == byte.class) {
+                return Byte.valueOf((byte) 0);
+            }
+            if (rt == char.class) {
+                return Character.valueOf('\0');
+            }
             return null;
         }
     }

@@ -297,6 +297,15 @@ public final class Sweeper {
                 if (!(param.args[0] instanceof View)) {
                     return;
                 }
+                // ViewGroup 有 5 个 addView 重载，它们是层层转调的：
+                //   addView(v) -> addView(v,-1) -> addView(v,-1,lp) 才是真正插入
+                // 全部 hook 的话一次添加会被处理 2~3 遍（Clean 的文本遍历也跟着做 2~3 遍）。
+                // 这里只认真正的插入点：三个参数、第三个是 LayoutParams。
+                // 这条路一定经过 —— 子类重写最终也是调 super 的这个重载。
+                if (param.args.length != 3
+                        || !(param.args[2] instanceof ViewGroup.LayoutParams)) {
+                    return;
+                }
                 View v = (View) param.args[0];
                 if (isAdClass(v.getClass().getName())) {
                     hide(v, "插入即收");

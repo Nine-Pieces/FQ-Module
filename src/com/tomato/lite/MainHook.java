@@ -12,7 +12,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     public static final String HOST = "com.dragon.read";
-    public static final String VERSION = "1.6.5";
+    public static final String VERSION = "1.6.7";
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) throws Throwable {

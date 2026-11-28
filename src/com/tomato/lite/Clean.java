@@ -18,7 +18,7 @@ import java.util.WeakHashMap;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * 页面净化：书城频道栏（含锁横滑）、书架顶部横带 / 追更横幅 / 末尾推广格 / 推荐块、
+ * 页面净化：书城频道栏（从 adapter 数据源里删掉多余频道页）、书架顶部横带 / 追更横幅 / 末尾推广格 / 推荐块、
  * 阅读页底部的「发讨论 / 圈子」。
  *
  * 书城搜索框的热搜词、右下角发帖圆钮、阅读页右下角那个「听」圆钮都是自绘浮层，
@@ -40,10 +40,14 @@ import de.robv.android.xposed.XposedHelpers;
  * 当场把高度置 0 + INVISIBLE —— 这时它还没参与测量，第一帧就不存在，绝不闪。
  * 认不出时才退回 OnPreDraw（有宽高，按「满宽 + 矮」认）。
  *
- * 【收起方式】
- * 一律 INVISIBLE + 高度归零：在列表 / LinearLayout 里不占位置，也不会留白。
- * 同时把收起的节点记进 SLOTS，万一宿主把这一块回收去显示别的内容（列表复用），
- * 下一轮会自动还原。固定不动的区块标成 permanent，永不还原，免得每轮扫描来回闪。
+ * 【收起方式（能删就删）】
+ * 1. 数据源那层是真的删：频道页从 adapter 的三个 List 里裁掉，pager 只剩两页，
+ *    后面的页连 Fragment 都不会创建（trimChannel）。
+ * 2. 视图层的节点（横带、底栏那一行、列表里的推广格）不能 removeView —— 实测宿主
+ *    会崩：书架 Fragment 的 lateinit 字段靠 findViewById 拿节点，SlidingTabLayout
+ *    会按下标回读 tab。所以这些只能 GONE（不测量 / 不占位 / 不可点）。
+ * 3. 列表里的格子用 INVISIBLE + 高度归零，并记进 SLOTS：列表复用时要能还原，
+ *    免得出现「隐形书格」。固定不动的区块标 permanent，永不还原。
  *
  * 【「看不见但点得动」】
  * 导入本地书那一格是宿主列表里的一项，宿主**按坐标**判断按了哪一项。
@@ -63,7 +67,6 @@ public final class Clean {
 
     /** 书架顶部那条横带：左边「今日听读 / 打卡」，右边「筛选 / 编辑」。 */
     private static final String[] BAND_CONTAINS = {"今日听读"};
-    private static final String[] BAND_EXACT = {"筛选", "编辑"};
 
     /** 阅读页底部那条：发讨论 + 圈子。 */
     private static final String[] READER_ROW = {"发讨论", "圈子"};
@@ -88,7 +91,10 @@ public final class Clean {
     private static WeakReference<View> preRoot;
     private static boolean dirty;
     private static boolean pending;
-    private static boolean swipeLocked;
+    /** 书城频道 pager：「推荐 / 小说」之后那几页就是从它身上删掉的。 */
+    private static WeakReference<View> channelPager;
+    /** 已经裁过的频道 adapter，省得每轮轮询都反射一遍。 */
+    private static WeakReference<Object> trimmedAdapter;
 
     private Clean() {
     }
@@ -157,7 +163,7 @@ public final class Clean {
             // 从它往上找装它的 AppBar —— 不管 AppBar 是先挂进书架页、还是后挂，都能找到，
             // 免得只按「父容器是不是书架 CoordinatorLayout」判断而漏掉一半情况。
             View app = ancestorOf(v, "AppBarLayout", 9);
-            markGone(app == null ? v : app);
+            killView(app == null ? v : app, "书架听读横带");
             return;
         }
         if (!(v instanceof ViewGroup)) {
@@ -167,13 +173,34 @@ public final class Clean {
             ViewParent p = v.getParent();
             String pn = p == null ? "" : p.getClass().getName().toLowerCase();
             if (pn.contains("bookshelf") || hasChildClass(v, "BookShelfReadTimeBarView", 4)) {
-                markGone(v);
+                killView(v, "书架顶部 AppBar");
             }
             return;
         }
         if (cn.startsWith("com.dragon.read.social.pagehelper.reader.helper.")) {
-            markGone(v);
+            killView(v, "阅读页发讨论/圈子");
         }
+    }
+
+    /**
+     * 收起的统一入口。
+     *
+     * 试过直接 removeView（真从树上摘掉），宿主会崩，两条都实测过：
+     *  - 摘 AppBarLayout → BookshelfTabFragmentV2 里 lateinit 字段没初始化就抛异常
+     *    （它靠 findViewById 拿节点，节点没了）；
+     *  - 摘频道标签 → SlidingTabLayout 在 onPageScrolled 里对 null 取宽，NPE。
+     *
+     * 所以这里一律 GONE：不测量、不占位、不接收触摸（对该页面而言等于不存在），
+     * 但对象仍在树上，宿主按 id 回读时还找得到。真正能「删干净」的只有
+     * 数据源那层：频道页就是把 adapter 里的 List 裁掉（见 trimChannel），
+     * 第三页之后连 Fragment 都不会再创建。
+     */
+    private static void killView(View v, String why) {
+        if (v == null || isGoned(v)) {
+            return;
+        }
+        Log.i("[净化] 收起 " + why);
+        markGone(v);
     }
 
     /** 子树里有没有某个类名的控件（只看几层，用于 addView 时快速判定）。 */
@@ -263,12 +290,9 @@ public final class Clean {
             return;
         }
         int n = g.getChildCount();
-        if (n < 1 || n > 24) {
-            return;
-        }
-        // 子项多的一看就不是「横条」（横带 / 底栏都只有几个子项），
-        // 先把它挡掉，省下后面那次文本遍历——addView 一秒能来几百次。
-        if (n > 8) {
+        // 横条（书架横带 / 阅读页底栏）都只有几个子项。子项多的容器一看就不是，
+        // 直接挡掉，省下后面那次文本遍历 —— addView 一秒能来几百次。
+        if (n < 1 || n > 8) {
             return;
         }
         Count c = new Count();
@@ -417,10 +441,14 @@ public final class Clean {
         try {
             if (v instanceof ViewGroup) {
                 ViewGroup g = (ViewGroup) v;
+                // 频道 pager 一出现就把后面的页从数据源里删掉，跟标签栏是否还在无关。
+                if (v.getClass().getName().endsWith("InterceptSelectViewPager")) {
+                    channelPager = new WeakReference<View>(v);
+                    trimChannel(v);
+                }
                 if (isChannelRow(g)) {
 
                     keepChannel(g);
-                    lockPager(g);
                     return;
                 }
                 int n = g.getChildCount();
@@ -470,11 +498,17 @@ public final class Clean {
         return hits >= 3 && hasTui && hasNovel;
     }
 
+    /**
+     * 频道标签栏只留「推荐 / 小说」。
+     *
+     * 这里**不能** removeView：SlidingTabLayout 内部按子 View 下标算偏移，
+     * 少一个就在 onPageScrolled 里对 null 取宽（实测直接 NPE 崩宿主）。
+     * 所以页面从 adapter 里真删（见 trimChannel），标签只做不占位、不可点。
+     */
     private static void keepChannel(ViewGroup row) {
-        int n = row.getChildCount();
         StringBuilder killed = new StringBuilder();
         int changed = 0;
-        for (int i = 0; i < n; i++) {
+        for (int i = 0; i < row.getChildCount(); i++) {
             View child = row.getChildAt(i);
             String t = labelOf(child);
             if (t.length() == 0) {
@@ -495,92 +529,81 @@ public final class Clean {
             killed.append(t).append(' ');
         }
         if (changed > 0) {
-            Log.i("[频道] 已收起 " + killed.toString().trim() + "（只留推荐 / 小说）");
+            Log.i("[频道] 标签栏收起 " + killed.toString().trim() + "（页面已从列表删除）");
         }
     }
 
     /**
-     * 频道只留两个，但左右滑还能翻到「出版」「听书」这些页。
-     * 把承载频道的那个 ViewPager 的 mTouchSlop 调到极大，
-     * 横拖永远超不过阈值 → 不再翻页；点频道标签照旧能切（代码切换不走 touch）。
+     * adapter 里有三个等长的 List：页面 / 标题 / 类型。三个一起裁到前两个，
+     * 少裁一个都会让宿主按下标取数据时越界。
      */
-    private static void lockPager(View channelRow) {
-        if (swipeLocked) {
-            return;
-        }
-        View cur = channelRow;
-        for (int i = 0; i < 8 && cur != null; i++) {
-            ViewParent pv = cur.getParent();
-            if (!(pv instanceof ViewGroup)) {
-                return;
-            }
-            ViewGroup g = (ViewGroup) pv;
-            int n = g.getChildCount();
-            for (int k = 0; k < n; k++) {
-                View ch = g.getChildAt(k);
-                if (ch == cur) {
-                    continue;
-                }
-                View pager = findPager(ch, 0);
-                if (pager != null && pageCount(pager) >= 4) {
-                    disableSwipe(pager);
-                    return;
-                }
-            }
-            cur = g;
-        }
-    }
-
-    private static View findPager(View v, int depth) {
-        if (v == null || depth > 5) {
-            return null;
-        }
-        String cn = v.getClass().getName();
-        if (cn.contains("ViewPager") || cn.endsWith("Pager")) {
-            return v;
-        }
-        if (v instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) v;
-            int n = g.getChildCount();
-            for (int i = 0; i < n; i++) {
-                View r = findPager(g.getChildAt(i), depth + 1);
-                if (r != null) {
-                    return r;
-                }
-            }
-        }
-        return null;
-    }
-
-    /** 翻页器里有几页；拿不到就返回 -1（当作不合格，不锁）。 */
-    private static int pageCount(View pager) {
+    private static void trimChannel(View pager) {
         try {
             Object ad = XposedHelpers.callMethod(pager, "getAdapter");
             if (ad == null) {
-                return -1;
+                return;
             }
-            Object c = XposedHelpers.callMethod(ad, "getCount");
-            return c instanceof Integer ? (Integer) c : -1;
+            if (!ad.getClass().getName().contains("SlidingTabLayout")) {
+                // 不是频道栏的 adapter（比如书架、阅读页的 pager），不碰。
+                return;
+            }
+            // 同一个 adapter 只裁一次：宿主重建书城会 new 新的，这里自然重来一遍。
+            if (trimmedAdapter != null && trimmedAdapter.get() == ad) {
+                return;
+            }
+            final int keep = CHANNEL_KEEP.length;
+            boolean changed = false;
+            StringBuilder gone = new StringBuilder();
+            for (java.lang.reflect.Field f : ad.getClass().getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                    continue;
+                }
+                if (!List.class.isAssignableFrom(f.getType())) {
+                    continue;
+                }
+                f.setAccessible(true);
+                Object o = f.get(ad);
+                if (!(o instanceof List)) {
+                    continue;
+                }
+                List<?> l = (List<?>) o;
+                if (l.size() <= keep) {
+                    continue;
+                }
+                for (int i = keep; i < l.size(); i++) {
+                    Object e = l.get(i);
+                    if (e instanceof CharSequence) {
+                        gone.append(e).append(' ');
+                    }
+                }
+                // 能就地删就删（ArrayList）；不可变的就换一个新的塞回去。
+                try {
+                    @SuppressWarnings("unchecked")
+                    List<Object> raw = (List<Object>) o;
+                    while (raw.size() > keep) {
+                        raw.remove(raw.size() - 1);
+                    }
+                } catch (Throwable t) {
+                    List<Object> copy = new ArrayList<Object>(keep);
+                    for (int i = 0; i < keep; i++) {
+                        copy.add(l.get(i));
+                    }
+                    f.set(ad, copy);
+                }
+                changed = true;
+            }
+            if (changed) {
+                XposedHelpers.callMethod(ad, "notifyDataSetChanged");
+                XposedHelpers.callMethod(pager, "requestLayout");
+                Log.i("[频道] 已从页列表删除 " + gone.toString().trim()
+                        + "，只剩 推荐 / 小说 两页");
+            }
+            trimmedAdapter = new WeakReference<Object>(ad);
         } catch (Throwable t) {
-            return -1;
+            Log.e("[频道] 删除频道失败", t);
         }
     }
 
-    private static void disableSwipe(View pager) {
-        try {
-            String cn = pager.getClass().getName();
-            if (cn.contains("ViewPager2")) {
-                XposedHelpers.callMethod(pager, "setUserInputEnabled", false);
-            } else {
-                XposedHelpers.setIntField(pager, "mTouchSlop", 1 << 20);
-            }
-            swipeLocked = true;
-            Log.i("[频道] 已禁止横滑翻频道（" + cn + " " + pager.getWidth() + "x"
-                    + pager.getHeight() + "）");
-        } catch (Throwable t) {
-            Log.e("[频道] 锁横滑失败", t);
-        }
-    }
 
     // ---------------- 文字规则 ----------------
 
@@ -603,14 +626,9 @@ public final class Clean {
                 return;
             }
         }
-        for (String w : BAND_EXACT) {
-            // 「筛选」「编辑」这种词到处都是（书评页、资料页都有编辑按钮），
-            // 只在书架页里认，免得把别的页面的正常按钮连带整条收掉。
-            if (w.equals(t) && inShelf(tv)) {
-                killBand(tv, w);
-                return;
-            }
-        }
+        // 书架顶部横带里那几个（今日听读 / 打卡 / 筛选 / 编辑）随整条 AppBar 一起收掉，
+        // 这里不再单独按「筛选 / 编辑」匹配 —— 历史页、书评页有自己的同名按钮，
+        // 按字面匹配会把那些也误伤。
 
         // 书架顶部「你追更的书籍，已更新 N 章」整条横幅
         if (t.contains("追更") && t.contains("已更新")) {
@@ -733,22 +751,12 @@ public final class Clean {
     }
 
     /**
-     * 这个节点在不在书架页里。
-     * 书架的页面容器类名都带 bookshelf（实测 NoInterceptCoordinatorLayout /
-     * RecyclerBookLayoutV2 / bookshelf.polaris.* 都在
-     * com.dragon.read.component.biz.impl.bookshelf 包下），往上找 10 层够用。
+     * 这个节点在不在阅读页里。
+     *
+     * 每扫一个 TextView 就要判一次（一页几百个），而判据只是 Activity 的类名，
+     * 跟具体控件无关，所以按 Activity 缓存：一次页面内只做一次 Context 溯源 + 类名判断。
      */
-    private static boolean inShelf(View v) {
-        View cur = v;
-        for (int i = 0; i < 10 && cur != null; i++) {
-            if (cur.getClass().getName().toLowerCase().contains("bookshelf")) {
-                return true;
-            }
-            ViewParent p = cur.getParent();
-            cur = p instanceof View ? (View) p : null;
-        }
-        return false;
-    }
+    private static final WeakHashMap<Activity, Boolean> READER_ACT = new WeakHashMap<Activity, Boolean>();
 
     private static boolean inReader(View v) {
         Activity a = activityOf(v.getContext());
@@ -758,8 +766,15 @@ public final class Clean {
         if (a == null) {
             return false;
         }
-        String n = a.getClass().getName().toLowerCase();
-        return n.contains("reader");
+        synchronized (READER_ACT) {
+            Boolean c = READER_ACT.get(a);
+            if (c != null) {
+                return c.booleanValue();
+            }
+            boolean r = a.getClass().getName().toLowerCase().contains("reader");
+            READER_ACT.put(a, Boolean.valueOf(r));
+            return r;
+        }
     }
 
     // ---------------- 收起 / 还原 ----------------
@@ -769,6 +784,11 @@ public final class Clean {
         final String name;
         /** 用来判断这一块还是不是原来那块内容（列表复用后会变）。null = 永不还原。 */
         final String probe;
+        /**
+         * 这一格被收起来时是不是「必须连点击一起断掉」的内容（导入本地书 / 推荐块）。
+         * 收的时候算一次存下来：触摸拦截每次按下都要问一遍，不能再扫子树。
+         */
+        final boolean dead;
         final int height;
         final int visibility;
         final long at;
@@ -777,6 +797,7 @@ public final class Clean {
             this.ref = new WeakReference<View>(v);
             this.name = name;
             this.probe = probe;
+            this.dead = hasAnyWord(v, TOUCH_DEAD, 0);
             ViewGroup.LayoutParams p = v.getLayoutParams();
             this.height = p == null ? Integer.MIN_VALUE : p.height;
             this.visibility = v.getVisibility();
@@ -894,6 +915,9 @@ public final class Clean {
         synchronized (SLOTS) {
             for (int i = SLOTS.size() - 1; i >= 0; i--) {
                 Slot s = SLOTS.get(i);
+                if (!s.dead) {
+                    continue;
+                }
                 View v = s.ref.get();
                 if (v == null) {
                     continue;
@@ -905,12 +929,15 @@ public final class Clean {
                 } catch (Throwable ignored) {
                     continue;
                 }
-                if (!hasAnyWord(v, TOUCH_DEAD, 0)) {
-                    continue;
+                // 高度取「收起来之前的那个高度」兜底：squash 把当前边界压平以后
+                // getHeight() 会是 0，只按它算就漏判了（宿主下一次布局才把高度算回来）。
+                int h = v.getHeight();
+                if (h <= 0 && s.height > 0) {
+                    h = s.height;
                 }
                 v.getLocationOnScreen(loc);
                 if (x >= loc[0] && x <= loc[0] + v.getWidth()
-                        && y >= loc[1] && y <= loc[1] + v.getHeight()) {
+                        && y >= loc[1] && y <= loc[1] + h) {
                     return true;
                 }
             }
