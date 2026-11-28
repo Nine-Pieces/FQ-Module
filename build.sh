@@ -62,7 +62,7 @@ if [ ! -f fq.ks ]; then
     -dname "CN=FqLite, OU=Mod, O=Local, L=CN, S=CN, C=CN" > /dev/null 2>&1
 fi
 "$BT/apksigner.bat" sign --ks fq.ks --ks-pass pass:fq123456 --key-pass pass:fq123456 \
-  --out "out/FanqieLite-1.6.7.apk" build/aligned.apk
-"$BT/apksigner.bat" verify --print-certs "out/FanqieLite-1.6.7.apk" | head -3
-ls -lh "out/FanqieLite-1.6.7.apk"
+  --out "out/FanqieLite-1.6.8.apk" build/aligned.apk
+"$BT/apksigner.bat" verify --print-certs "out/FanqieLite-1.6.8.apk" | head -3
+ls -lh "out/FanqieLite-1.6.8.apk"
 echo "OK"

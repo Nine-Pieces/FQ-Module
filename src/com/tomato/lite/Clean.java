@@ -146,10 +146,10 @@ public final class Clean {
      * 两处实测（番茄 7.4.7.32）：
      *  - 书架顶部那条「今日听读 / 筛选 / 编辑」整个装在书架页的 AppBarLayout 里（id/anx），
      *    里面只有这一条带子，GONE 掉不会牵连书架列表；
-     *  - 阅读页底部「发讨论 / 圈子」那条是
-     *    com.dragon.read.social.pagehelper.reader.helper.g$a，是 ReaderViewLayout 底栏 g9s
-     *    的第一个子项。它是底栏高度的一部分，晚一帧收掉，右下角那个「听」圆钮就会
-     *    按旧高度落位、再跳一次 —— 所以在 addView 里先 GONE 是唯一不闪的做法。
+ *  - 阅读页的「发讨论 / 圈子」在 com.dragon.read.social.pagehelper.reader.helper 包下：
+ *    底栏里那个是 g$a，顶栏右侧那组是 ReaderFansClubEntryHelper$b，
+ *    而这个 $b 容器里第一项是「加入书架」(AddBookShelfView)，只能收后两项、不能收容器。
+ *    顶栏那组晚一帧收掉，右下角「听」圆钮就会按旧高度落位再跳一次 —— 所以在 addView 里先收。
      */
     private static void killEarly(View v) {
         if (v == null) {
@@ -166,6 +166,14 @@ public final class Clean {
             killView(app == null ? v : app, "书架听读横带");
             return;
         }
+        // 阅读页「加入书架 / 发讨论 / 圈子」那一组：容器是 ReaderFansClubEntryHelper$b，
+        // 第一个子项是 AddBookShelfView（加入书架），后两个才是要收的。
+        // 不能整块收容器 —— 之前就是这么把「加入书架」一起带没了。
+        ViewParent parent = v.getParent();
+        if (parent != null && parent.getClass().getName().equals(ENTRY_BOX)) {
+            trimEntryChild(v);
+            return;
+        }
         if (!(v instanceof ViewGroup)) {
             return;
         }
@@ -177,9 +185,33 @@ public final class Clean {
             }
             return;
         }
-        if (cn.startsWith("com.dragon.read.social.pagehelper.reader.helper.")) {
+        if (cn.equals(ENTRY_BOX)) {
+            // 容器自己进树：把里面已经有的子项按「留加入书架、收其它」过一遍；
+            // 之后再加进来的子项，走上面「父容器是 ENTRY_BOX」那条分支。
+            trimEntry((ViewGroup) v);
+            return;
+        }
+        if (cn.startsWith(ENTRY_PKG)) {
             killView(v, "阅读页发讨论/圈子");
         }
+    }
+
+    private static final String ENTRY_PKG = "com.dragon.read.social.pagehelper.reader.helper.";
+    private static final String ENTRY_BOX = ENTRY_PKG + "ReaderFansClubEntryHelper$b";
+    /** 容器里要留的那一项：类名没混淆，直接认。 */
+    private static final String KEEP_IN_BOX = "AddBookShelfView";
+
+    private static void trimEntry(ViewGroup box) {
+        for (int i = 0; i < box.getChildCount(); i++) {
+            trimEntryChild(box.getChildAt(i));
+        }
+    }
+
+    private static void trimEntryChild(View child) {
+        if (child == null || hasChildClass(child, KEEP_IN_BOX, 3)) {
+            return;
+        }
+        killView(child, "阅读页发讨论/圈子");
     }
 
     /**
@@ -302,10 +334,13 @@ public final class Clean {
             return;
         }
         String all = sb.toString();
-        // 阅读页底部那条：发讨论 + 圈子
+        // 阅读页底部那条：发讨论 + 圈子。
+        // 带「加入书架」的那一组（顶栏右侧）不能整组收，加入书架要留着。
         if (all.contains("发讨论") && all.contains("圈子")
                 && !all.contains("书架") && !all.contains("目录")
-                && !all.contains("上一章")) {
+                && !all.contains("上一章")
+                && !g.getClass().getName().equals(ENTRY_BOX)
+                && !hasChildClass(g, KEEP_IN_BOX, 4)) {
             collapseNow(g, "阅读页底部横条");
             return;
         }
