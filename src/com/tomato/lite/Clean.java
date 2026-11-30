@@ -444,44 +444,6 @@ public final class Clean {
         markGone(v);
     }
 
-    /**
-     * 书城搜索框右边那个「分类」：结构是 [小图标 + 分类] 的小容器，挂在搜索栏那一行里。
-     * 整个容器从父节点摘掉（真删），不动别的页面里的「分类」字样。
-     */
-    private static boolean removeCategoryButton(TextView tv) {
-        try {
-            ViewParent p = tv.getParent();
-            if (!(p instanceof ViewGroup)) {
-                return false;
-            }
-            ViewGroup box = (ViewGroup) p;
-            if (box.getChildCount() > 3) {
-                return false;
-            }
-            boolean icon = false;
-            for (int i = 0; i < box.getChildCount(); i++) {
-                if (box.getChildAt(i) instanceof ImageView) {
-                    icon = true;
-                    break;
-                }
-            }
-            if (!icon) {
-                return false;
-            }
-            ViewParent gp = box.getParent();
-            if (!(gp instanceof ViewGroup)) {
-                return false;
-            }
-            ((ViewGroup) gp).removeView(box);
-            Log.i("[净化] 已删除书城「分类」按钮");
-            return true;
-        } catch (Throwable t) {
-            Log.w("[净化] 删除「分类」失败，改为收起：" + t);
-            killView(tv, "书城分类");
-            return true;
-        }
-    }
-
     /** 子树里有没有某个类名的控件（只看几层，用于 addView 时快速判定）。 */
     private static boolean hasChildClass(View v, String className, int depth) {
         if (v == null || depth < 0) {
@@ -1220,10 +1182,7 @@ public final class Clean {
             return;
         }
 
-        // 书城搜索框右边的「分类」按钮：连小图标一起真删，不是藏
-        if ("分类".equals(t) && removeCategoryButton(tv)) {
-            return;
-        }
+        // 书城搜索框右边的「分类」按钮：v1.6.14 起按用户要求保留原样（删了之后右边太空）。
 
         // 书架末尾那一格「导入本地书 / 畅享免费听书」推广卡：连格子一起收，并断掉点击
         for (String c : CELL_TEXTS) {

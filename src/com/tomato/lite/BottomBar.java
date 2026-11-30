@@ -451,7 +451,7 @@ public final class BottomBar {
             box.addView(label, lp);
             injectedLabel = new WeakReference<View>(label);
             // 容器自己离屏幕右边还有一段距离，光靠 padding 猜不准。等它自己量完，
-            // 按「文字右边缘距屏幕右边 = 16dp」反算一次，跟左边那个 tab 的边距对齐。
+            // 按「文字右边缘和底下书卡的右边缘对齐」反算一次。
             final TextView target = label;
             label.post(new Runnable() {
                 @Override
@@ -459,10 +459,12 @@ public final class BottomBar {
                     try {
                         View root = target.getRootView();
                         int sw = root.getWidth();
+                        Context c = target.getContext();
+                        int[] gaps = cardGaps(root, sw);
                         int[] loc = new int[2];
                         target.getLocationOnScreen(loc);
                         int viewRightGap = sw - (loc[0] + target.getWidth());
-                        int p = dp(target.getContext(), 16) - viewRightGap;
+                        int p = gaps[1] - viewRightGap;
                         if (p < 0) {
                             p = 0;
                         }
@@ -470,7 +472,7 @@ public final class BottomBar {
                             target.setPadding(target.getPaddingLeft(), target.getPaddingTop(),
                                     p, target.getPaddingBottom());
                             Log.i("[设置] 右边距校正：" + p + "px（文字距屏右 "
-                                    + (viewRightGap + p) + "px）");
+                                    + (viewRightGap + p) + "px，书卡 " + gaps[1] + "px）");
                         }
                     } catch (Throwable ignored) {
                     }
@@ -489,6 +491,119 @@ public final class BottomBar {
             return v * 2;
         }
         return Math.round(v * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    /** 书卡最左 / 最右离屏幕边缘多少，让「书架」和「设置」都跟书卡对齐。 */
+    private static int[] cardGaps(View root, int screenW) {
+        Context ctx = root.getContext();
+        int[] out = {dp(ctx, 16), dp(ctx, 19)};
+        ViewGroup rv = findList(root, 0, true);
+        if (rv == null) {
+            rv = findList(root, 0, false);
+        }
+        if (rv == null || rv.getChildCount() == 0) {
+            return out;
+        }
+        int[] loc = new int[2];
+        int left = Integer.MAX_VALUE, right = 0;
+        int limit = rv.getWidth() * 6 / 10;
+        int n = rv.getChildCount();
+        for (int i = 0; i < n; i++) {
+            View c = rv.getChildAt(i);
+            try {
+                if (c.getVisibility() != View.VISIBLE || c.getWidth() <= 0) {
+                    continue;
+                }
+                // 只看书卡那几格：横贯整行的块（最近阅读、推荐位之类）不参与对齐。
+                if (limit > 0 && c.getWidth() > limit) {
+                    continue;
+                }
+                // 字体边缘对齐要看封面图，不能看格子本身：格子两侧还有内边距。
+                View face = widestImage(c, 0);
+                (face == null ? c : face).getLocationOnScreen(loc);
+                int w = (face == null ? c : face).getWidth();
+                if (loc[0] < left) {
+                    left = loc[0];
+                }
+                int r = loc[0] + w;
+                if (r > right) {
+                    right = r;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        int gl = left == Integer.MAX_VALUE ? -1 : left;
+        int gr = right == 0 ? -1 : screenW - right;
+        // 太窄太宽都说明找错了列表，退回兜底值。
+        if (gl >= dp(ctx, 4) && gl <= dp(ctx, 28)) {
+            out[0] = gl;
+        }
+        if (gr >= dp(ctx, 4) && gr <= dp(ctx, 28)) {
+            out[1] = gr;
+        }
+        return out;
+    }
+
+    /** 格子里那块「封面」：比格子本身窄、面积最大的那个子孙（封面不一定非是 ImageView）。 */
+    private static View widestImage(View item, int depth) {
+        View best = null;
+        try {
+            ViewGroup g = (ViewGroup) item;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View r = pickFace(g.getChildAt(i), item, depth + 1);
+                if (r != null && (best == null || r.getWidth() * r.getHeight()
+                        > best.getWidth() * best.getHeight())) {
+                    best = r;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return best;
+    }
+
+    private static View pickFace(View v, View item, int depth) {
+        if (v == null || depth > 4 || v.getVisibility() != View.VISIBLE || v.getWidth() <= 0) {
+            return null;
+        }
+        // 和格子一样宽的容器不是封面，继续往下找。
+        boolean narrower = v.getWidth() < item.getWidth() - 2;
+        View best = narrower ? v : null;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View r = pickFace(g.getChildAt(i), item, depth + 1);
+                if (r != null && (best == null || r.getWidth() * r.getHeight()
+                        > best.getWidth() * best.getHeight())) {
+                    best = r;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static ViewGroup findList(View v, int depth, boolean shelfOnly) {
+        if (v == null || depth > 30) {
+            return null;
+        }
+        String cn = v.getClass().getName();
+        if (v instanceof ViewGroup && cn.contains("RecyclerView")) {
+            ViewGroup g = (ViewGroup) v;
+            if (!shelfOnly || cn.toLowerCase().contains("bookshelf")) {
+                if (g.getChildCount() > 0) {
+                    return g;
+                }
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                ViewGroup r = findList(g.getChildAt(i), depth + 1, shelfOnly);
+                if (r != null) {
+                    return r;
+                }
+            }
+        }
+        return null;
     }
 
     /**
