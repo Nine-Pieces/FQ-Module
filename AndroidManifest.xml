@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.tomato.lite"
-    android:versionCode="75"
-    android:versionName="1.6.48">
+    android:versionCode="77"
+    android:versionName="1.6.50">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 

@@ -1302,7 +1302,9 @@ public final class Clean {
                 // 底对齐：墨迹在控件里上下各留 13%，所以控件底边压到「汉字底 + 13%」就等于笔画底齐。
                 lp.gravity = Gravity.END | Gravity.BOTTOM;
                 lp.rightMargin = dip(box, 19);
-                lp.bottomMargin = dip(box, 9);
+                // 底对齐：标签是贴行底摆的，图标也贴浮层底。9dp 是实测值；标签按书架基准
+                // 下移 3px 之后，图标再往下 2px 墨迹底才和汉字底齐（219 -> 221，汉字 221）。
+                lp.bottomMargin = dip(box, 9) - 2;
                 box.addView(icon, lp);
             } else {
                 box.addView(icon, new ViewGroup.LayoutParams(size, size));
@@ -1522,21 +1524,31 @@ public final class Clean {
             if (strip instanceof ViewGroup && ((ViewGroup) strip).getChildCount() > 0) {
                 View inner = ((ViewGroup) strip).getChildAt(0);
                 ViewGroup.LayoutParams lp = inner.getLayoutParams();
-                int want = dip(channel, 26);
+                // 26dp=91px 是书架那条 tab 行的高；再 +3px 是实测差：
+                // 书城「推荐」墨迹 161..218、书架「书架」164..221，正好差 3px。
+                // 标签在这行里是 gravity=BOTTOM 贴底摆的，行加高 3px 标签就整体下移 3px。
+                int want = dip(channel, 26) + 3;
                 if (lp != null && lp.height != want) {
                     lp.height = want;
                     inner.setLayoutParams(lp);
                     Log.i("[书城] 标签行高 " + inner.getHeight() + " -> " + want);
                 }
-                // 3) 横向：leftMargin 14 -> 28（多出来的 14 就是和书架差的那 4dp）
+                // 横向：8dp=28px，再 +1px 让「推荐」墨迹左边 59 挪到 60，和书架对齐。
                 ViewGroup.LayoutParams slp = strip.getLayoutParams();
                 if (slp instanceof ViewGroup.MarginLayoutParams) {
                     ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) slp;
-                    int target = dip(channel, 8);
+                    int target = dip(channel, 8) + 1;
                     if (m.leftMargin != target) {
                         m.leftMargin = target;
                         strip.setLayoutParams(m);
                     }
+                }
+                // 4) 行高改小之后，宿主顺手把两个 tab 的间距也压了 7px（实测「小说」墨迹左边
+                //    243 -> 237），而书架的间距是 68。用绝对位移补回来：这里每次都 set 成同一个值，
+                //    宿主重建标签会换新 View（位移自然归零）再被这里设回去，不会累加。
+                TextView second = textDeep(channel, "小说", 0);
+                if (second != null && second != tv && second.getTranslationX() != 6f) {
+                    second.setTranslationX(6f);
                 }
             }
         } catch (Throwable t) {
@@ -1660,22 +1672,29 @@ public final class Clean {
         return setHeight(v, base + delta);
     }
 
+    /**
+     * 从内容层一路加高到 outer（含 outer），每层都按「原始高度 + delta」。
+     *
+     * 【为什么连铺满整屏的那两层也要加】
+     * `ku_` 和它里面的全屏 ViewPager 都是整屏高（实测 2563）。整体上移 161px 之后，
+     * 它们的「绘制底边」也跟着上移到 2402 —— 底下超出的内容会被这两层裁掉，
+     * 屏幕上就出现 161px 空白（实测内容正好断在 2404/2402）。以前只加高「和内容层
+     * 差不多高」的那几层，把这两层跳过了，所以底部空白一直在。加高它们只是让底边
+     * 回到原处，顶边不动，多出来的部分落在窗口外/底栏下面，看不出来。
+     */
     private static void growChain(View inner, View outer, int delta) {
         View cur = inner;
         int guard = 0;
         int n = 0;
-        int base0 = inner == null ? 0 : inner.getHeight();
         StringBuilder sb = new StringBuilder();
-        while (cur != null && cur != outer && guard++ < 8) {
-            int h = cur.getHeight();
-            // 只加高「和内容层差不多高」的那几层（它们才是把内容裁住的）。
-            // 已经铺满整屏的外层本来就够高，再加就会顶出页面。
-            if (h > 0 && h <= base0 + dip(cur, 24)) {
-                if (growToBase(cur, delta)) {
-                    n++;
-                    sb.append(shortName(cur.getClass().getName())).append('(')
-                            .append(cur.getHeight()).append(") ");
-                }
+        while (cur != null && guard++ < 12) {
+            if (growToBase(cur, delta)) {
+                n++;
+                sb.append(shortName(cur.getClass().getName())).append('(')
+                        .append(cur.getHeight()).append(") ");
+            }
+            if (cur == outer) {
+                break;
             }
             ViewParent p = cur.getParent();
             cur = (p instanceof View) ? (View) p : null;
