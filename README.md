@@ -41,7 +41,7 @@
 ## 安装
 
 1. 手机已 root，装好 LSPosed（Zygisk / Riru 版都行），模块 API 版本 ≥ 82。
-2. 安装 `FanqieLite-x.y.z.apk`。
+2. 安装仓库 `out/` 下的 `FanqieLite-1.6.54.apk`（当前版本安装包随仓库一并提供）。
 3. LSPosed 管理器 → 模块 → 勾选「番茄净化」→ 作用域勾上「番茄小说」。
 4. 强制停止番茄小说再打开（改完模块版本也必须强停一次，否则仍是旧代码在跑）。
 
@@ -108,8 +108,11 @@
 
 - `hookAllMethods` 对同一方法重复挂钩是**覆盖**不是叠加，所以 `addView` / `setText` 各只挂一次，
   内部按职责分发给 `BottomBar` / `Clean`。
-- 注入「设置」用 `WRAP×WRAP + gravity=BOTTOM + 继承左邻 leftMargin`，
-  插入后等一帧按 `anchor.getLeft() - prev.getRight()` 校正，间隙与原生 tab 一致（56px）。
+- 注入「设置」用 `WRAP_CONTENT × MATCH_PARENT + gravity=CENTER_VERTICAL|END`，
+  字号取「书架 / 历史」里小的那个（未选中态）、颜色取深的那个；右侧留白先继承原图标的
+  `paddingRight + rightMargin`（最少 16dp），插入后等一帧按「笔画右边缘对齐书卡右边缘」
+  反算一次（要扣掉中文字形自带的右侧留白，实测差 4px）；竖向再按基线和「书架 / 历史」
+  底对齐，实测墨迹底 223 vs 222。
 - 判据一律写成「看容器里有哪几个文字」+「类名特征」，宿主改 id、改方法名都不受影响。
 - 广告类名判断的关键词必须落在单词开头（类名开头 / 紧跟 `.` / 前一个字母大写），
   否则 `LoadView`、`ComicBookEndContinueReadView` 这类正常控件会因为含 `adview` 被误收。
@@ -125,7 +128,7 @@
 关键节点常开；`Log.d` 明细默认关闭，改 `DEBUG = true` 重编。
 
 ```
-===== 番茄净化 v1.6.14 注入 com.dragon.read =====
+===== 番茄净化 v1.6.54 注入 com.dragon.read =====
   [OK] 阅读页广告行 4 处（类命中 4/4）
   [OK] PopProxy 弹窗入口 x6（ID 表 78 条）
   [OK] 阅读页「听书」圆钮 rx6.r#z -> false
@@ -140,6 +143,9 @@
 [净化] 先手收起 AppBarLayout
 [净化] 先手收起 ReaderFansClubEntryHelper$b
 [设置] 已在「圈子」右侧注入设置（第 4 位）
+[书架] 顶栏基准：标签 60,164，行高 91
+[书城] 删除「搜索框 + 分类」：内容上提 161px
+[书城] 底部补高 161px，加高 4 层
 ```
 
 ## 构建
