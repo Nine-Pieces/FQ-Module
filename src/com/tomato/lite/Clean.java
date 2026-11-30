@@ -576,6 +576,14 @@ public final class Clean {
         } catch (Throwable t) {
             return;
         }
+        // 历史页顶部那排过滤 chip：全部 / 阅读 / 听书。
+        // 实测（7.4.7.32）它装在独立的 ScrollHistoryTabLayout 里，里面只有这一条横向列表，
+        // 整块收掉不会牵连下面的历史列表。这条认类名，不等文案齐了才动手。
+        View histBar = ancestorByName(g, "ScrollHistoryTabLayout", 6);
+        if (histBar != null) {
+            collapseNow(histBar, "历史页过滤条");
+            return;
+        }
         int n = g.getChildCount();
         // 横条（书架横带 / 阅读页底栏）都只有几个子项。子项多的容器一看就不是，
         // 直接挡掉，省下后面那次文本遍历 —— addView 一秒能来几百次。
@@ -606,11 +614,172 @@ public final class Clean {
             return;
         }
         // 历史页顶部那条：只有「筛选 + 编辑」。书架页那条含「今日听读」，已在上一条整条收掉。
+        // 这里不能整块收：历史页的横栏和列表常常装在同一个 ViewGroup 里，
+        // 整块收掉就是一整页白。只收「恰好包住这几个按钮、且不含列表」的那一层。
         if (all.contains("筛选") && all.contains("编辑")
                 && !all.contains("今日听读") && !all.contains("书架")
                 && !all.contains("历史") && !all.contains("收藏")) {
-            collapseNow(g, "历史页筛选编辑");
+            collapseButtonRow(g, "历史页筛选编辑", "筛选", "编辑");
+            return;
         }
+        // 历史页顶部那排过滤 chip：全部 / 阅读 / 听书。
+        // 认类名的规则已经在方法开头处理，这里不再重复。
+    }
+
+    /** 自己和祖先里第一个类名带 key 的 View（最多往上 up 层）。 */
+    private static View ancestorByName(View v, String key, int up) {
+        View cur = v;
+        int guard = 0;
+        while (cur != null && guard++ < up) {
+            if (cur.getClass().getName().contains(key)) {
+                return cur;
+            }
+            ViewParent p = cur.getParent();
+            cur = (p instanceof View) ? (View) p : null;
+        }
+        return null;
+    }
+
+    /** 收掉一条按钮横栏；横栏和列表混在同一个容器里时，只收按钮各自那一组。 */
+    private static void collapseButtonRow(ViewGroup g, String name, String... words) {
+        if (words == null || words.length == 0) {
+            return;
+        }
+        View[] nodes = new View[words.length];
+        for (int i = 0; i < words.length; i++) {
+            nodes[i] = textNode(g, words[i], 0);
+            if (nodes[i] == null) {
+                return;
+            }
+        }
+        View row = nodes[0];
+        for (int i = 1; i < nodes.length; i++) {
+            row = commonAncestor(row, nodes[i], g);
+            if (row == null) {
+                return;
+            }
+        }
+        if (isRow(row, g)) {
+            collapseNow(row, name);
+            return;
+        }
+        for (View n : nodes) {
+            View grp = groupUnder(n, row);
+            if (isRow(grp, g)) {
+                collapseNow(grp, name);
+            }
+        }
+    }
+
+    /** 能不能当一条横栏收：子项不多、不是占满高度、里面没有列表。 */
+    private static boolean isRow(View v, View root) {
+        if (!(v instanceof ViewGroup) || v == root) {
+            return false;
+        }
+        ViewGroup g = (ViewGroup) v;
+        int n = g.getChildCount();
+        if (n < 1 || n > 8) {
+            return false;
+        }
+        try {
+            ViewGroup.LayoutParams lp = v.getLayoutParams();
+            if (lp != null && lp.height == ViewGroup.LayoutParams.MATCH_PARENT) {
+                return false;
+            }
+        } catch (Throwable ignored) {
+        }
+        return !hasList(v, 6);
+    }
+
+    /** 子树里有没有列表 / 滚动容器（含就说明不是一条横栏）。 */
+    private static boolean hasList(View v, int depth) {
+        if (v == null || depth < 0) {
+            return false;
+        }
+        String c = v.getClass().getName();
+        if (c.contains("RecyclerView") || c.contains("ListView") || c.contains("GridView")
+                || c.contains("ViewPager") || c.contains("ScrollView") || c.contains("WebView")) {
+            return true;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasList(g.getChildAt(i), depth - 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static TextView textNode(View v, String text, int depth) {
+        if (v == null || depth > 6) {
+            return null;
+        }
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            if (cs != null && text.contentEquals(cs.toString().trim())) {
+                return (TextView) v;
+            }
+            return null;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                TextView r = textNode(g.getChildAt(i), text, depth + 1);
+                if (r != null) {
+                    return r;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 最近公共祖先（不越过 root）。 */
+    private static View commonAncestor(View a, View b, View root) {
+        View cur = a;
+        int guard = 0;
+        while (cur != null && guard++ < 24) {
+            if (cur != b && inside(cur, b)) {
+                return cur;
+            }
+            if (cur == root) {
+                break;
+            }
+            ViewParent p = cur.getParent();
+            cur = (p instanceof View) ? (View) p : null;
+        }
+        return null;
+    }
+
+    private static boolean inside(View root, View target) {
+        View cur = target;
+        int guard = 0;
+        while (cur != null && guard++ < 24) {
+            if (cur == root) {
+                return true;
+            }
+            ViewParent p = cur.getParent();
+            cur = (p instanceof View) ? (View) p : null;
+        }
+        return false;
+    }
+
+    /** v 在 stop 下面的那一层子节点。 */
+    private static View groupUnder(View v, View stop) {
+        View cur = v;
+        int guard = 0;
+        while (cur != null && guard++ < 12) {
+            ViewParent p = cur.getParent();
+            if (p == stop) {
+                return cur;
+            }
+            if (!(p instanceof View)) {
+                return null;
+            }
+            cur = (View) p;
+        }
+        return null;
     }
 
     /** 收集短文案（每个 ≤6 字），最多看 60 个节点，够认横条又不拖慢页面构建。 */

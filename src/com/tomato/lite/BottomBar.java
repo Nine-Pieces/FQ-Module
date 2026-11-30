@@ -2,10 +2,12 @@ package com.tomato.lite;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Typeface;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewGroup.MarginLayoutParams;
 import android.view.ViewParent;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -317,7 +319,7 @@ public final class BottomBar {
         if (box == null) {
             return;
         }
-        injectTopRight(box);
+        injectTopRight(box, tabs);
     }
 
     /** 找书架页那条 tab 行（含「书架」「历史」两个标签的 SlidingTabLayout）。 */
@@ -401,8 +403,22 @@ public final class BottomBar {
     }
 
     /** 把那两个图标真删掉，原位放「设置」。 */
-    private static boolean injectTopRight(ViewGroup box) {
+    private static boolean injectTopRight(ViewGroup box, ViewGroup tabs) {
         try {
+            // 原图标的右边距先记下来：新加的「设置」要贴着原来的位置，不能顶到屏幕边上。
+            int gap = box.getPaddingRight();
+            for (int i = 0; i < box.getChildCount(); i++) {
+                View c = box.getChildAt(i);
+                if (c instanceof ImageView) {
+                    ViewGroup.LayoutParams lp = c.getLayoutParams();
+                    if (lp instanceof MarginLayoutParams) {
+                        gap += ((MarginLayoutParams) lp).rightMargin;
+                    }
+                }
+            }
+            if (gap < dp(box.getContext(), 16)) {
+                gap = dp(box.getContext(), 16);
+            }
             for (int i = box.getChildCount() - 1; i >= 0; i--) {
                 View c = box.getChildAt(i);
                 if (c instanceof ImageView) {
@@ -420,11 +436,9 @@ public final class BottomBar {
             label.setTag(TAG_SETTINGS);
             label.setText("设置");
             label.setSingleLine(true);
-            label.setGravity(Gravity.CENTER);
-            TextView tab = findText(box.getRootView(), "历史", 0);
-            if (tab != null) {
-                copyLabelStyle(label, tab);
-            }
+            copyTabStyle(label, tabs);
+            // 左留一点视觉呼吸，右边留出和原图标一样的边距。
+            label.setPadding(dp(ctx, 8), 0, gap, 0);
             label.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -433,15 +447,66 @@ public final class BottomBar {
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            lp.gravity = Gravity.CENTER;
+            lp.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
             box.addView(label, lp);
             injectedLabel = new WeakReference<View>(label);
-            Log.i("[设置] 已删除右上角搜索/更多，并在原位放入「设置」");
+            Log.i("[设置] 已删除右上角搜索/更多，并在原位放入「设置」（右边距 " + gap + "px）");
             return true;
         } catch (Throwable t) {
             Log.e("[设置] 右上角注入失败", t);
             return false;
         }
+    }
+
+    private static int dp(Context ctx, int v) {
+        if (ctx == null) {
+            return v * 2;
+        }
+        return Math.round(v * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * 抄书架 tab 的文字样式：字号取「书架 / 历史」里小的那个（未选中态），
+     * 颜色取深的那个（主文字色），字重保持正常不加粗。
+     */
+    private static void copyTabStyle(TextView dst, ViewGroup tabs) {
+        try {
+            TextView a = tabs == null ? null : findText(tabs, "书架", 0);
+            TextView b = tabs == null ? null : findText(tabs, "历史", 0);
+            float px = 0f;
+            int color = 0;
+            int dark = Integer.MAX_VALUE;
+            for (TextView t : new TextView[]{a, b}) {
+                if (t == null) {
+                    continue;
+                }
+                float s = t.getTextSize();
+                if (px <= 0f || s < px) {
+                    px = s;
+                }
+                int c = t.getCurrentTextColor();
+                int l = luma(c);
+                if (l < dark) {
+                    dark = l;
+                    color = c;
+                }
+            }
+            if (px > 0f) {
+                dst.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
+            }
+            if (dark != Integer.MAX_VALUE) {
+                dst.setTextColor(color);
+            }
+            dst.setTypeface(Typeface.create(a == null ? null : a.getTypeface(), Typeface.NORMAL));
+            dst.setIncludeFontPadding(true);
+            dst.setGravity(Gravity.CENTER);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static int luma(int c) {
+        int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+        return (r * 299 + g * 587 + b * 114) / 1000;
     }
 
     private static void injectAfterCircle(TextView circle) {
