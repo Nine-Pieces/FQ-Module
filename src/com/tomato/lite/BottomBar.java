@@ -7,6 +7,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -79,15 +80,9 @@ public final class BottomBar {
             return false;
         }
         if (CIRCLE.equals(s)) {
-            if (Config.on(Config.K_ENTRY)) {
-                tv.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        injectAfterCircle(tv);
-                    }
-                });
-            }
-            return true;
+            // 「圈子」这个 tab 会被书架裁页逻辑整页删掉，不再在它右边补「设置」；
+            // 「设置」已经挪到书架右上角（见 injectSettingsLabel）。
+            return false;
         }
         if (!isHide(s)) {
             return false;
@@ -290,16 +285,14 @@ public final class BottomBar {
     private static WeakReference<ViewGroup> injectedRow;
     private static WeakReference<View> injectedLabel;
 
-    /** Sweeper 的整页兜底入口：找到「圈子」再注入。 */
+    /** Sweeper 的整页兜底入口：找到书架 tab 行，把右上角的按钮换成「设置」。 */
     static void injectSettingsLabel(Activity a) {
         if (a == null || a.isFinishing() || !Config.on(Config.K_ENTRY)) {
             return;
         }
-        // 已经注入过、而且还在原来那一行里，就不用再整树找一个「圈子」了。
-        // 这个方法每 1.8 秒被调一次，整树找文案是这里最贵的动作。
-        ViewGroup row = injectedRow == null ? null : injectedRow.get();
+        // 已经注入过、而且还挂在原来的容器里，就不用再整树找。
         View label = injectedLabel == null ? null : injectedLabel.get();
-        if (row != null && label != null && label.getParent() == row) {
+        if (label != null && label.getParent() != null) {
             return;
         }
         ViewGroup decor;
@@ -311,9 +304,143 @@ public final class BottomBar {
         if (decor == null) {
             return;
         }
-        TextView circle = findText(decor, CIRCLE, 0);
-        if (circle != null) {
-            injectAfterCircle(circle);
+        // 只在书架页做：找到带「书架 / 历史」两个标签的 tab 行，它的父容器里就有右上角那组图标。
+        ViewGroup tabs = findShelfTabs(decor, 0);
+        if (tabs == null) {
+            return;
+        }
+        ViewParent p = tabs.getParent();
+        if (!(p instanceof ViewGroup)) {
+            return;
+        }
+        ViewGroup box = iconBoxIn((ViewGroup) p);
+        if (box == null) {
+            return;
+        }
+        injectTopRight(box);
+    }
+
+    /** 找书架页那条 tab 行（含「书架」「历史」两个标签的 SlidingTabLayout）。 */
+    private static ViewGroup findShelfTabs(View v, int depth) {
+        if (v == null || depth > 40) {
+            return null;
+        }
+        if (v.getClass().getName().contains("SlidingTabLayout")) {
+            if (hasText(v, "书架", 8) && hasText(v, "历史", 8)) {
+                return (ViewGroup) v;
+            }
+            // 裁过页之后标签只剩两个，也可以从 tab 自己的标题表认出来
+            try {
+                Object o = XposedHelpers.getObjectField(v, "f331102x1");
+                if (o instanceof List) {
+                    for (Object e : (List<?>) o) {
+                        if (e instanceof CharSequence && "书架".contentEquals((CharSequence) e)) {
+                            return (ViewGroup) v;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                ViewGroup r = findShelfTabs(g.getChildAt(i), depth + 1);
+                if (r != null) {
+                    return r;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasText(View v, String s, int depth) {
+        if (v == null || depth < 0) {
+            return false;
+        }
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            return cs != null && s.contentEquals(cs.toString().trim());
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasText(g.getChildAt(i), s, depth - 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 右上角那一组：只装图标的 LinearLayout（搜索 + 更多），或者已经被我们换成「设置」的那个。 */
+    private static ViewGroup iconBoxIn(ViewGroup parent) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View c = parent.getChildAt(i);
+            if (!(c instanceof LinearLayout)) {
+                continue;
+            }
+            ViewGroup g = (ViewGroup) c;
+            if (g.findViewWithTag(TAG_SETTINGS) != null) {
+                return g;
+            }
+            int icons = 0;
+            boolean onlyIcons = g.getChildCount() > 0;
+            for (int j = 0; j < g.getChildCount(); j++) {
+                if (g.getChildAt(j) instanceof ImageView) {
+                    icons++;
+                } else {
+                    onlyIcons = false;
+                }
+            }
+            if (onlyIcons && icons >= 2) {
+                return g;
+            }
+        }
+        return null;
+    }
+
+    /** 把那两个图标真删掉，原位放「设置」。 */
+    private static boolean injectTopRight(ViewGroup box) {
+        try {
+            for (int i = box.getChildCount() - 1; i >= 0; i--) {
+                View c = box.getChildAt(i);
+                if (c instanceof ImageView) {
+                    box.removeView(c);
+                }
+            }
+            if (box.findViewWithTag(TAG_SETTINGS) != null) {
+                return true;
+            }
+            Context ctx = box.getContext();
+            if (ctx == null) {
+                return false;
+            }
+            TextView label = new TextView(ctx);
+            label.setTag(TAG_SETTINGS);
+            label.setText("设置");
+            label.setSingleLine(true);
+            label.setGravity(Gravity.CENTER);
+            TextView tab = findText(box.getRootView(), "历史", 0);
+            if (tab != null) {
+                copyLabelStyle(label, tab);
+            }
+            label.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    HostSettings.open(v.getContext());
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            lp.gravity = Gravity.CENTER;
+            box.addView(label, lp);
+            injectedLabel = new WeakReference<View>(label);
+            Log.i("[设置] 已删除右上角搜索/更多，并在原位放入「设置」");
+            return true;
+        } catch (Throwable t) {
+            Log.e("[设置] 右上角注入失败", t);
+            return false;
         }
     }
 

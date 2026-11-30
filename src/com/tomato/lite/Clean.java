@@ -8,6 +8,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.ViewTreeObserver;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
@@ -107,6 +108,7 @@ public final class Clean {
     private static WeakReference<View> channelPager;
     /** 已经裁过的频道 adapter，省得每轮轮询都反射一遍。 */
     private static WeakReference<Object> trimmedAdapter;
+    private static WeakReference<Object> trimmedShelfAdapter;
     /** 频道标签栏那一行（SlidingTabLayout 里装标签的 LinearLayout），页删完后用它重建标签。 */
     private static WeakReference<ViewGroup> channelRow;
     /** 裁剪前的频道页总数：标签栏自己存的那几份列表按这个长度认。 */
@@ -134,6 +136,154 @@ public final class Clean {
         } catch (Throwable t) {
             Log.e("Clean.process", t);
         }
+    }
+
+    /**
+     * 书架顶部的 tab 行：只留「书架」「历史」。
+     *
+     * 「收藏」「圈子」两个页面从 pager 的 adapter 数据里真删 —— 只藏标签的话手指一划还是能到，
+     * 页面和 Fragment 也照样创建。三个等长 List（页面 / 标题 / 类型）必须一起裁，
+     * tab 行自己存的几份等长 List 也要裁，最后让宿主按新页数重建标签。
+     */
+    private static void trimShelfTabs(ViewGroup tabs) {
+        try {
+            Object pager = XposedHelpers.getObjectField(tabs, "V2");
+            if (pager == null) {
+                return;
+            }
+            Object ad = XposedHelpers.callMethod(pager, "getAdapter");
+            if (ad == null) {
+                return;
+            }
+            int count = (Integer) XposedHelpers.callMethod(ad, "getCount");
+            List<?> titles = null;
+            try {
+                Object o = XposedHelpers.getObjectField(tabs, "f331102x1");
+                if (o instanceof List) {
+                    titles = (List<?>) o;
+                }
+            } catch (Throwable ignored) {
+            }
+            if (!hasTexts(titles, "书架", "收藏", "圈子") && !hasTexts(titles, "书架", "历史")) {
+                titles = titleListOf(ad, count);
+            }
+            boolean full = hasTexts(titles, "书架", "收藏", "圈子");
+            boolean already = hasTexts(titles, "书架", "历史");
+            if (!full && !already) {
+                // 不是书架页（比如书城的频道栏），不碰
+                return;
+            }
+            // 确认是书架页：顺手把右上角两个按钮换成「设置」（切 tab 不触发 resume，只能在这儿补）
+            BottomBar.injectSettingsLabel(Sweeper.currentActivity());
+            if (!full || (trimmedShelfAdapter != null && trimmedShelfAdapter.get() == ad)) {
+                return;
+            }
+            if (count <= 2 || count > 6) {
+                return;
+            }
+            final int keep = 2;
+            boolean changed = false;
+            for (java.lang.reflect.Field f : ad.getClass().getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                        || !List.class.isAssignableFrom(f.getType())) {
+                    continue;
+                }
+                f.setAccessible(true);
+                Object o = f.get(ad);
+                if (!(o instanceof List) || ((List<?>) o).size() != count) {
+                    continue;
+                }
+                trimList((List<?>) o, keep);
+                changed = true;
+            }
+            // tab 行自己存的标题 / 角标 / 红点等，长度等于原页数的都裁到前两个
+            for (java.lang.reflect.Field f : tabs.getClass().getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                        || !List.class.isAssignableFrom(f.getType())) {
+                    continue;
+                }
+                f.setAccessible(true);
+                Object o = f.get(tabs);
+                if (!(o instanceof List) || ((List<?>) o).size() != count) {
+                    continue;
+                }
+                trimList((List<?>) o, keep);
+            }
+            if (!changed) {
+                return;
+            }
+            XposedHelpers.callMethod(ad, "notifyDataSetChanged");
+            XposedHelpers.callMethod(pager, "requestLayout");
+            Log.i("[书架] 已从页列表删除 收藏 / 圈子，只剩 书架 / 历史 两页");
+            trimmedShelfAdapter = new WeakReference<Object>(ad);
+            // 标签栏按新页数重建（宿主自己的 populate），不能在遍历过程中当场做
+            final ViewGroup row = tabs;
+            Sweeper.MAIN.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        XposedHelpers.callMethod(row, "n");
+                    } catch (Throwable t) {
+                        Log.w("[书架] 标签重建失败：" + t);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            Log.w("[书架] 裁页失败：" + t);
+        }
+    }
+
+    private static void trimList(List<?> l, int keep) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object> raw = (List<Object>) l;
+            while (raw.size() > keep) {
+                raw.remove(raw.size() - 1);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean hasTexts(List<?> l, String... keys) {
+        if (l == null) {
+            return false;
+        }
+        for (String k : keys) {
+            boolean hit = false;
+            for (Object o : l) {
+                if (o instanceof CharSequence && k.contentEquals((CharSequence) o)) {
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<?> titleListOf(Object ad, int count) {
+        for (java.lang.reflect.Field f : ad.getClass().getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                    || !List.class.isAssignableFrom(f.getType())) {
+                continue;
+            }
+            f.setAccessible(true);
+            try {
+                Object o = f.get(ad);
+                if (!(o instanceof List) || ((List<?>) o).size() != count) {
+                    continue;
+                }
+                for (Object e : (List<?>) o) {
+                    if (e instanceof CharSequence) {
+                        return (List<?>) o;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     /**
@@ -294,6 +444,44 @@ public final class Clean {
         markGone(v);
     }
 
+    /**
+     * 书城搜索框右边那个「分类」：结构是 [小图标 + 分类] 的小容器，挂在搜索栏那一行里。
+     * 整个容器从父节点摘掉（真删），不动别的页面里的「分类」字样。
+     */
+    private static boolean removeCategoryButton(TextView tv) {
+        try {
+            ViewParent p = tv.getParent();
+            if (!(p instanceof ViewGroup)) {
+                return false;
+            }
+            ViewGroup box = (ViewGroup) p;
+            if (box.getChildCount() > 3) {
+                return false;
+            }
+            boolean icon = false;
+            for (int i = 0; i < box.getChildCount(); i++) {
+                if (box.getChildAt(i) instanceof ImageView) {
+                    icon = true;
+                    break;
+                }
+            }
+            if (!icon) {
+                return false;
+            }
+            ViewParent gp = box.getParent();
+            if (!(gp instanceof ViewGroup)) {
+                return false;
+            }
+            ((ViewGroup) gp).removeView(box);
+            Log.i("[净化] 已删除书城「分类」按钮");
+            return true;
+        } catch (Throwable t) {
+            Log.w("[净化] 删除「分类」失败，改为收起：" + t);
+            killView(tv, "书城分类");
+            return true;
+        }
+    }
+
     /** 子树里有没有某个类名的控件（只看几层，用于 addView 时快速判定）。 */
     private static boolean hasChildClass(View v, String className, int depth) {
         if (v == null || depth < 0) {
@@ -415,6 +603,13 @@ public final class Clean {
         if (all.contains("今日听读")
                 && !all.contains("书架") && !all.contains("历史") && !all.contains("收藏")) {
             collapseNow(g, "书架顶部横带");
+            return;
+        }
+        // 历史页顶部那条：只有「筛选 + 编辑」。书架页那条含「今日听读」，已在上一条整条收掉。
+        if (all.contains("筛选") && all.contains("编辑")
+                && !all.contains("今日听读") && !all.contains("书架")
+                && !all.contains("历史") && !all.contains("收藏")) {
+            collapseNow(g, "历史页筛选编辑");
         }
     }
 
@@ -553,6 +748,9 @@ public final class Clean {
                 if (v.getClass().getName().endsWith("InterceptSelectViewPager")) {
                     channelPager = new WeakReference<View>(v);
                     trimChannel(v);
+                }
+                if (v.getClass().getName().contains("SlidingTabLayout")) {
+                    trimShelfTabs((ViewGroup) v);
                 }
                 if (isChannelRow(g)) {
 
@@ -850,6 +1048,11 @@ public final class Clean {
         if (t.contains("追更") && t.contains("已更新")) {
             View slot = slotInLinear(tv, 150, 520);
             collapse(slot == null ? tv : slot, "追更横幅", "追更", false);
+            return;
+        }
+
+        // 书城搜索框右边的「分类」按钮：连小图标一起真删，不是藏
+        if ("分类".equals(t) && removeCategoryButton(tv)) {
             return;
         }
 

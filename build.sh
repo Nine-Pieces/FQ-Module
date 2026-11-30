@@ -9,7 +9,7 @@ BT="$TOOLS/build-tools"
 AJ="$(cygpath -w "$TOOLS/android-35/android.jar")"
 XP="$(cygpath -w "$TOOLS/api-82.jar")"
 # 产物版本号：改版本时只需改这一行（清单里的 versionName 要同步）。
-VER="1.6.12"
+VER="1.6.13"
 APK="out/FanqieLite-$VER.apk"
 
 export JAVA_HOME="$(cygpath -w "$TOOLS/jdk-17.0.2")"
