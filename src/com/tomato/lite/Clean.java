@@ -1142,24 +1142,55 @@ public final class Clean {
                         //   1) 从内容块往上，凡是和它一样高的那几层（iox / hs）一起加高，
                         //      不然平移之后底部会空出同样一截；
                         //   2) 用 translationY 上移。改 topMargin 没用——宿主 layout 时会重置回 427。
-                        int baseH = fInner.getHeight();
-                        View v = fInner;
-                        for (int i = 0; i < 3 && v != null; i++) {
-                            // 只跟着「和内容块一样高」的那几层走，碰到更大的外层就停，
-                            // 免得把整页 ViewPager 也撑出屏幕。
-                            if (i > 0 && v.getHeight() != baseH) {
-                                break;
-                            }
-                            ViewGroup.LayoutParams lp = v.getLayoutParams();
-                            // 这两层宿主用的是 match_parent（-1），不能只加正值，直接换成具体高度
-                            if (lp != null && v.getHeight() > 0) {
-                                lp.height = v.getHeight() + delta;
-                                v.setLayoutParams(lp);
-                            }
-                            Object pv = v.getParent();
-                            v = pv instanceof View ? (View) pv : null;
+                        // 平移最外层的内容容器（ku_，全屏那层），列表和它的父层一个像素都不动。
+                        View outer = null;
+                        int kuId = idOf(page, "ku_");
+                        if (kuId != 0) {
+                            outer = page.findViewById(kuId);
                         }
-                        fInner.setTranslationY(-delta);
+                        if (outer == null) {
+                            outer = fInner;
+                        }
+                        outer.setTranslationY(-delta);
+                        // 上移之后宿主的「推荐榜 / 完本榜」会自己藏起来。等它重排完，
+                        // 把这条找出来恢复可见（找得到就说明只是被藏，不是被删）。
+                        // 内容容器被顶上去之后，列表的滚动位置会跟着偏 delta，第一个 item
+                        // （「推荐榜 / 完本榜」那条就在它顶部）被滚到浮层底下。等布局落定再滚回顶部。
+                        fHead.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                View rv = firstRecycler(fInner);
+                                if (rv != null) {
+                                    try {
+                                        rv.getClass().getMethod("scrollToPosition", int.class)
+                                                .invoke(rv, 0);
+                                    } catch (Throwable ignored) {
+                                    }
+                                    try {
+                                        rv.getClass().getMethod("scrollBy", int.class, int.class)
+                                                .invoke(rv, 0, -delta);
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                            }
+                        }, 260);
+                        fHead.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                View tab = findLabel(fInner, "推荐榜");
+                                if (tab == null) {
+                                    return;
+                                }
+                                View cur = tab;
+                                for (int i = 0; i < 6 && cur != null; i++) {
+                                    if (cur.getVisibility() != View.VISIBLE) {
+                                        cur.setVisibility(View.VISIBLE);
+                                    }
+                                    Object p = cur.getParent();
+                                    cur = p instanceof View ? (View) p : null;
+                                }
+                            }
+                        }, 900);
                         Log.i("[书城] 删除「搜索框 + 分类」：行高 " + fRowH + "，浮层底 "
                                 + headBottom + "，内容顶 " + fOldTop + " -> "
                                 + (fOldTop - delta) + "（上提 " + delta + "）");
@@ -1178,6 +1209,52 @@ public final class Clean {
                 mallWarn(why);
             }
         }
+    }
+
+    /** 在子树里找一段文字对应的 TextView（最多往下 8 层）。 */
+    private static View findLabel(View v, String text) {
+        if (v == null) {
+            return null;
+        }
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            if (cs != null && text.equals(cs.toString().trim())) {
+                return v;
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            if (g.getChildCount() > 200) {
+                return null;
+            }
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View r = findLabel(g.getChildAt(i), text);
+                if (r != null) {
+                    return r;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 内容区里第一个 RecyclerView（类名判断忽略大小写，宿主叫 NestedBookshelfRecyclerview）。 */
+    private static View firstRecycler(View v) {
+        if (v == null) {
+            return null;
+        }
+        if (v.getClass().getName().toLowerCase().contains("recyclerview")) {
+            return v;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View r = firstRecycler(g.getChildAt(i));
+                if (r != null) {
+                    return r;
+                }
+            }
+        }
+        return null;
     }
 
     /** 书城右上角的搜索图标（替代被删掉的那一整行搜索框）。 */
@@ -1202,6 +1279,7 @@ public final class Clean {
             ImageView icon = new ImageView(ctx);
             icon.setTag(TAG_MALL_SEARCH);
             icon.setImageResource(searchIcon(ctx));
+            icon.setColorFilter(searchTint(ctx));
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             icon.setContentDescription("搜索");
             icon.setOnClickListener(new View.OnClickListener() {
@@ -1210,7 +1288,7 @@ public final class Clean {
                     openSearch(v.getContext());
                 }
             });
-            int size = dip(box, 22);
+            int size = dip(box, 26);
             if (box instanceof FrameLayout) {
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
                 lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
@@ -1225,18 +1303,30 @@ public final class Clean {
         }
     }
 
-    /** 宿主自带的放大镜；深浅色各有一套，取不到就退回系统图标。 */
+    /**
+     * 放大镜图标：优先用「全局菜单」那颗 32 号（比搜索入口那颗粗、笔画深，跟书架右上角那颗最像），
+     * 取不到再退回搜索入口那颗，最后才用系统图标。
+     */
     private static int searchIcon(Context ctx) {
         int night = ctx.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK;
-        String want = night == Configuration.UI_MODE_NIGHT_YES
-                ? "fqreader_ic_search_entrance_light" : "fqreader_ic_search_entrance_dark";
-        int id = ctx.getResources().getIdentifier(want, "drawable", "com.dragon.read");
-        if (id == 0) {
-            id = ctx.getResources().getIdentifier("fqreader_global_menu_search32_dark",
-                    "drawable", "com.dragon.read");
+        String[] want = night == Configuration.UI_MODE_NIGHT_YES
+                ? new String[]{"fqreader_global_menu_search32_light", "fqreader_ic_search_entrance_light"}
+                : new String[]{"fqreader_global_menu_search32_dark", "fqreader_ic_search_entrance_dark"};
+        for (String name : want) {
+            int id = ctx.getResources().getIdentifier(name, "drawable", "com.dragon.read");
+            if (id != 0) {
+                return id;
+            }
         }
-        return id != 0 ? id : android.R.drawable.ic_menu_search;
+        return android.R.drawable.ic_menu_search;
+    }
+
+    /** 图标颜色：跟正文字色一个量级，别用默认那层浅灰。 */
+    private static int searchTint(Context ctx) {
+        int night = ctx.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        return night == Configuration.UI_MODE_NIGHT_YES ? 0xFFE6E6E6 : 0xFF2B2B2B;
     }
 
     /** 打开番茄自己的搜索页（等价于点原来那行搜索框）。 */
