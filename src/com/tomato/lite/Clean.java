@@ -274,6 +274,17 @@ public final class Clean {
     }
 
     private static void trimShelfTabs(ViewGroup tabs) {
+        // 首帧先藏掉「收藏 / 圈子」标签：真删要改 adapter 数据、notify、再重建标签，
+        // 中间会绘制一两帧旧标签，看着就是闪。INVISIBLE 只藏不删，不影响下面的真删。
+        try {
+            for (String name : new String[]{"收藏", "圈子"}) {
+                TextView t = textDeep(tabs, name, 8);
+                if (t != null && t.getVisibility() != View.INVISIBLE) {
+                    t.setVisibility(View.INVISIBLE);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
         // 书架页和历史页的列表顶端差 25px，内容就对不齐，先把这个抹平。
         try {
             alignShelfLists(tabs.getRootView());
@@ -1058,6 +1069,60 @@ public final class Clean {
      * 浮层和内容是**叠着的兄弟**：上滑一屏后两者坐标都不动，所以只把搜索行收起时，
      * 内容未必会跟着上抬 —— 收起后等一帧实测，没抬再补，抬了就不动。
      */
+    /**
+     * 首帧之前先手隐藏，专治冷启动「闪一下再消失」。
+     *
+     * 真删要走数据层（删 adapter 的三份 List + notifyDataSetChanged + 重建标签），
+     * 从文案落地到真正删掉之间会绘制一两帧，肉眼就是闪。这里在 setText 回调里
+     * 先把对应的 View 设 INVISIBLE —— 只藏不删、不改变布局，后续的真删照常进行。
+     */
+    static void hideShortTextEarly(TextView tv, String s) {
+        if (tv == null || s == null) {
+            return;
+        }
+        try {
+            if ("分类".equals(s)) {
+                // 往上找搜索行：里面有 ComposeView / EditText，且够宽够矮。
+                // 不检查屏幕坐标（setText 时还没布局完），只看结构。
+                View up = tv;
+                for (int i = 0; i < 5 && up != null; i++) {
+                    Object p = up.getParent();
+                    if (!(p instanceof ViewGroup)) {
+                        break;
+                    }
+                    ViewGroup g = (ViewGroup) p;
+                    if (hasInput(g)) {
+                        if (g.getVisibility() != View.INVISIBLE) {
+                            g.setVisibility(View.INVISIBLE);
+                            Log.i("[书城] 先手隐藏搜索行（等真删）");
+                        }
+                        return;
+                    }
+                    up = g;
+                }
+            } else if ("收藏".equals(s) || "圈子".equals(s)) {
+                // 往上找 SlidingTabLayout，确认是书架那条（行里有「书架」）再藏，
+                // 免得把阅读页底部的「发讨论 / 圈子」也误藏。
+                View up = tv;
+                for (int i = 0; i < 8 && up != null; i++) {
+                    if (up.getClass().getName().contains("SlidingTabLayout")) {
+                        if (hasText(up, "书架", 8)) {
+                            if (tv.getVisibility() != View.INVISIBLE) {
+                                tv.setVisibility(View.INVISIBLE);
+                                Log.i("[书架] 先手隐藏「" + s + "」标签（等真删）");
+                            }
+                        }
+                        return;
+                    }
+                    Object p = up.getParent();
+                    up = p instanceof View ? (View) p : null;
+                }
+            }
+        } catch (Throwable t) {
+            Log.e("[净化] 先手隐藏失败", t);
+        }
+    }
+
     private static boolean squeezeMallHead(TextView cat) {
         String why = "找搜索行";
         boolean done = false;
@@ -1152,6 +1217,10 @@ public final class Clean {
                     || oldContentTop - headTop < row.getHeight()) {
                 // preDraw 时布局还没落定，坐标是 0（或还挤在一起）。过 500ms 再来一次。
                 why = "坐标还没出来";
+                // 首帧还没量完：先把搜索行藏掉，别让它闪一帧再消失，等下一轮再真删。
+                if (row.getVisibility() != View.INVISIBLE) {
+                    row.setVisibility(View.INVISIBLE);
+                }
                 schedule(head);
                 return false;
             }
@@ -1498,8 +1567,31 @@ public final class Clean {
      *  - 横向：标签左边那 28px 是 tab 自己的 paddingLeft，两边一样，不用管；
      *    把 SlidingTabLayout 的 leftMargin 从 14 加到 28 就对齐了。
      */
+    /** 已经钉过右边缘的小说 tab。 */
+    private static final WeakHashMap<View, Boolean> RIGHT_PINNED = new WeakHashMap<View, Boolean>();
+
+    /**
+     * 把「小说」的右边缘钉在书架「历史」右边缘的位置（实测 x=350）。
+     * 书架那个 tab 容器带 R=56 右边距、靠右锚定；书城的容器 L=0/R=0 靠左锚定，
+     * 选中变宽时右边会往右飘 14px。这里按实测位置补差值，选中/未选中都能落回同一条竖线。
+     */
+    private static void pinNovelRight(TextView second) {
+        try {
+            int[] loc = new int[2];
+            second.getLocationOnScreen(loc);
+            int right = loc[0] + second.getWidth();
+            float cur = second.getTranslationX();
+            float want = cur + (350 - right);
+            if (Math.abs(want - cur) > 1f) {
+                second.setTranslationX(want);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void alignChannelToShelf(View head, View channel) {
         TextView tv = tabTitle(channel);
+
         if (tv == null) {
             return;
         }
@@ -1548,22 +1640,30 @@ public final class Clean {
                 //    243 -> 237），而书架的间距是 68。这里按「起点对齐」补：补 9px 之后
                 //    「小说」墨迹左边 = 246，与书架「历史」的 246 完全一致（两边间距都是 68）。
                 //    用绝对位移：每次都 set 成同一个值，宿主重建标签会换新 View（位移归零）再被设回去，不累加。
-                TextView second = textDeep(channel, "小说", 0);
+                final TextView second = textDeep(channel, "小说", 0);
                 if (second != null && second != tv) {
-                    // 竖向补 1px：墨迹 172..221 -> 173..222，与「历史」的 173..222 一致。
                     if (second.getTranslationY() != 1f) {
                         second.setTranslationY(1f);
                     }
-                    // 横向按实测动态校正到「墨迹左边 = 246」（书架「历史」的左边）：
-                    // 宿主被选中过一次之后会把 tab 宽度记住（切回「推荐」时「小说」整体右移 7px），
-                    // 所以不能写死补几像素，改成每轮量一次、按差值补，量到哪补到哪，稳定后不再动。
-                    int[] loc = new int[2];
-                    second.getLocationOnScreen(loc);
-                    // 控件的框比墨迹宽 3px（左边留白），目标框左边 = 246 - 3。
-                    float curTx = second.getTranslationX();
-                    float wantTx = curTx + (243 - loc[0]);
-                    if (Math.abs(wantTx - curTx) > 1f) {
-                        second.setTranslationX(wantTx);
+                    pinNovelRight(second);
+                    // 宿主切频道会改这个 tab 的宽度（选中变宽向左扩），改完 layout 时再钉一次，
+                    // 否则右边会先飘出去再被下一轮巡检拉回来 —— 看着就是「小说往右闪一下」。
+                    if (!RIGHT_PINNED.containsKey(second)) {
+                        RIGHT_PINNED.put(second, Boolean.TRUE);
+                        second.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                            @Override
+                            public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                       int ol, int ot, int or, int ob) {
+                                if (l != ol || r != or) {
+                                    v.post(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            pinNovelRight(second);
+                                        }
+                                    });
+                                }
+                            }
+                        });
                     }
                 }
             }

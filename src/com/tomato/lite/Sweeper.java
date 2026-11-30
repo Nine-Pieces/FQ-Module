@@ -449,6 +449,9 @@ public final class Sweeper {
                         return;
                     }
                     TextView tv = (TextView) param.thisObject;
+                    // 冷启动闪现：文案刚落地就把搜索栏 / 书架收藏圈子藏掉，
+                    // 不等后面的 preDraw 真删（那之间会绘制一两帧，肉眼是闪）。
+                    Clean.hideShortTextEarly(tv, s);
                     if (BottomBar.onShortText(tv, s)) {
                         return;
                     }
