@@ -145,7 +145,68 @@ public final class Clean {
      * 页面和 Fragment 也照样创建。三个等长 List（页面 / 标题 / 类型）必须一起裁，
      * tab 行自己存的几份等长 List 也要裁，最后让宿主按新页数重建标签。
      */
+    /** 书架 tab 里的书架页列表和历史页列表，类名都是 NestedBookshelfRecyclerview。 */
+    private static void collectShelfLists(View v, List<View> out, int d) {
+        if (v == null || d > 30) {
+            return;
+        }
+        if (v instanceof ViewGroup
+                && v.getClass().getName().toLowerCase().contains("bookshelfrecycler")) {
+            out.add(v);
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                collectShelfLists(g.getChildAt(i), out, d + 1);
+            }
+        }
+    }
+
+    /**
+     * 让历史页的列表和书架页的列表顶端对齐。
+     *
+     * 两个列表装在同一层，但历史页那个被宿主多压了 25px（约 7dp），两页第一行书卡就差了这么多。
+     * 这里按实测坐标算差值把低的那个提上去；用 translationY 是因为两个列表的 padding 都是 0，
+     * 改 padding 无从改起。算位置时先扣掉已加的平移，反复跑不会越移越远。
+     */
+    private static void alignShelfLists(View root) {
+        List<View> lists = new ArrayList<View>();
+        collectShelfLists(root, lists, 0);
+        if (lists.size() < 2) {
+            return;
+        }
+        int[] loc = new int[2];
+        int base = Integer.MAX_VALUE;
+        int[] raw = new int[lists.size()];
+        for (int i = 0; i < lists.size(); i++) {
+            View v = lists.get(i);
+            v.getLocationOnScreen(loc);
+            raw[i] = loc[1] - Math.round(v.getTranslationY());
+            if (raw[i] > 0 && raw[i] < base) {
+                base = raw[i];
+            }
+        }
+        if (base == Integer.MAX_VALUE) {
+            return;
+        }
+        for (int i = 0; i < lists.size(); i++) {
+            View v = lists.get(i);
+            float want = base - raw[i];
+            if (Math.abs(v.getTranslationY() - want) > 0.5f) {
+                v.setTranslationY(want);
+                Log.i("[书架] 列表对齐：y " + raw[i] + " -> " + base
+                        + "（平移 " + Math.round(want) + "px）");
+            }
+        }
+    }
+
     private static void trimShelfTabs(ViewGroup tabs) {
+        // 书架页和历史页的列表顶端差 25px，内容就对不齐，先把这个抹平。
+        try {
+            alignShelfLists(tabs.getRootView());
+        } catch (Throwable ignored) {
+        }
         try {
             Object pager = XposedHelpers.getObjectField(tabs, "V2");
             if (pager == null) {
