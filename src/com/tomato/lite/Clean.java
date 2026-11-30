@@ -1301,10 +1301,11 @@ public final class Clean {
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
                 // 底对齐：墨迹在控件里上下各留 13%，所以控件底边压到「汉字底 + 13%」就等于笔画底齐。
                 lp.gravity = Gravity.END | Gravity.BOTTOM;
-                lp.rightMargin = dip(box, 19);
-                // 底对齐：标签是贴行底摆的，图标也贴浮层底。9dp 是实测值；标签按书架基准
-                // 下移 3px 之后，图标再往下 2px 墨迹底才和汉字底齐（219 -> 221，汉字 221）。
-                lp.bottomMargin = dip(box, 9) - 2;
+                // 右边距：19dp 是基准，+1px 让墨迹右边落在 1185，和书架「设置」的 1185 同一条线。
+                lp.rightMargin = dip(box, 19) + 1;
+                // 底对齐：标签是贴行底摆的，图标也贴浮层底。和书架页「设置」一样取底边：
+                // 设置墨迹底 223，图标这里也压到 223（9dp 是实测基准，-4px 是量出来的差）。
+                lp.bottomMargin = dip(box, 9) - 4;
                 box.addView(icon, lp);
             } else {
                 box.addView(icon, new ViewGroup.LayoutParams(size, size));
@@ -1544,11 +1545,26 @@ public final class Clean {
                     }
                 }
                 // 4) 行高改小之后，宿主顺手把两个 tab 的间距也压了 7px（实测「小说」墨迹左边
-                //    243 -> 237），而书架的间距是 68。用绝对位移补回来：这里每次都 set 成同一个值，
-                //    宿主重建标签会换新 View（位移自然归零）再被这里设回去，不会累加。
+                //    243 -> 237），而书架的间距是 68。这里按「起点对齐」补：补 9px 之后
+                //    「小说」墨迹左边 = 246，与书架「历史」的 246 完全一致（两边间距都是 68）。
+                //    用绝对位移：每次都 set 成同一个值，宿主重建标签会换新 View（位移归零）再被设回去，不累加。
                 TextView second = textDeep(channel, "小说", 0);
-                if (second != null && second != tv && second.getTranslationX() != 6f) {
-                    second.setTranslationX(6f);
+                if (second != null && second != tv) {
+                    // 竖向补 1px：墨迹 172..221 -> 173..222，与「历史」的 173..222 一致。
+                    if (second.getTranslationY() != 1f) {
+                        second.setTranslationY(1f);
+                    }
+                    // 横向按实测动态校正到「墨迹左边 = 246」（书架「历史」的左边）：
+                    // 宿主被选中过一次之后会把 tab 宽度记住（切回「推荐」时「小说」整体右移 7px），
+                    // 所以不能写死补几像素，改成每轮量一次、按差值补，量到哪补到哪，稳定后不再动。
+                    int[] loc = new int[2];
+                    second.getLocationOnScreen(loc);
+                    // 控件的框比墨迹宽 3px（左边留白），目标框左边 = 246 - 3。
+                    float curTx = second.getTranslationX();
+                    float wantTx = curTx + (243 - loc[0]);
+                    if (Math.abs(wantTx - curTx) > 1f) {
+                        second.setTranslationX(wantTx);
+                    }
                 }
             }
         } catch (Throwable t) {
