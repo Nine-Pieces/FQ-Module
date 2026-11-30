@@ -3,11 +3,16 @@ package com.tomato.lite;
 import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.net.Uri;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.ViewTreeObserver;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -968,11 +973,11 @@ public final class Clean {
     // ---------------- 书城顶部：删掉搜索行 ----------------
 
     /** 压过顶部的页根，同一棵树只动一次。 */
-    private static final WeakHashMap<View, Boolean> MALL_TOP_DONE = new WeakHashMap<View, Boolean>();
+    // （书城顶部不再用「处理过」标记，见 squeezeMallHead 里的说明）
 
     /**
      * 书城顶部：「搜索框 + 分类」整行真删，频道行（推荐 / 小说）顶到状态栏下，
-     * 搜索行只是收起（GONE），不真删；内容是否跟着上提交给宿主，不灵再补。
+     * 搜索行整行删除；删完手动把浮层压成一行，再把内容容器上提同样高度。
      *
      * 实测结构（7.4.7.32 / 1264x2780）：
      * <pre>
@@ -1083,29 +1088,34 @@ public final class Clean {
                 schedule(head);
                 return false;
             }
-            if (MALL_TOP_DONE.containsKey(page)) {
-                done = true;
-                return true;
-            }
-            MALL_TOP_DONE.put(page, Boolean.TRUE);
+            // 不记「这个页面处理过了」：宿主下拉刷新/切频道会重新 inflate 顶部浮层，
+            // 记了 page 就会把重建后的那一行漏掉（搜索框偷偷回来）。删掉 row 之后
+            // 文本规则自然不会再命中，天然幂等；万一 rebuild 了也能重新收一遍。
 
             int rowH = row.getHeight();
 
-            // 5. 只收起，不真删。删子 View 会打乱宿主的子项序列（AppBarLayout 按下标取子、
-            //    ViewPager 复用时索引错位），用 GONE 让它不占位，剩下的交给宿主自己重排。
-            row.setVisibility(View.GONE);
-            if (channel.getTranslationY() != 0) {
-                channel.setTranslationY(0);
+            // 5. 整行真删（不是 GONE）：宿主不会为删掉的子项重算浮层高度，
+            //    所以删完得手动把浮层压成一行，再让内容跟上。
+            int chH = channel.getHeight();
+            box.removeView(row);
+            if (chH > 0) {
+                setHeight(box, chH + box.getPaddingTop() + box.getPaddingBottom());
+                setHeight(head, chH + head.getPaddingTop() + head.getPaddingBottom());
             }
+            // 频道行本来被搜索行压着往下挪了一截，删完要顶回浮层最上面
+            ViewGroup.LayoutParams clp = channel.getLayoutParams();
+            if (clp instanceof ViewGroup.MarginLayoutParams
+                    && ((ViewGroup.MarginLayoutParams) clp).topMargin > 0) {
+                ((ViewGroup.MarginLayoutParams) clp).topMargin = 0;
+                channel.setLayoutParams(clp);
+            }
+            injectSearchIcon(box);
             box.requestLayout();
             head.requestLayout();
 
-            // 6. 一帧之后再验：宿主会不会自己把浮层压矮、把内容一起顶上来。
-            //    会 —— 什么都不用做；不会 —— 这时候才补，补的量按实测差值算，不猜。
-            final ViewGroup fBox = box;
-            final ViewGroup fHead = head;
-            final View fChannel = channel;
+            final View fHead = head;
             final View fInner = inner;
+            final View fChannel = channel;
             final int fOldTop = oldContentTop;
             final int fRowH = rowH;
             head.post(new Runnable() {
@@ -1114,47 +1124,47 @@ public final class Clean {
                     try {
                         int[] hp = new int[2];
                         fHead.getLocationOnScreen(hp);
-                        int headH = fHead.getHeight();
-                        int chH = fChannel.getHeight();
-                        boolean shrank = chH <= 0 || headH - chH <= dip(fHead, 6);
-                        if (!shrank && chH > 0) {
-                            // 浮层没跟着缩，手动压成一行
-                            setHeight(fBox, chH + fBox.getPaddingTop() + fBox.getPaddingBottom());
-                            setHeight(fHead, chH + fHead.getPaddingTop() + fHead.getPaddingBottom());
-                            headH = chH + fHead.getPaddingTop() + fHead.getPaddingBottom();
+                        int[] cp = new int[2];
+                        fInner.getLocationOnScreen(cp);
+                        // 浮层高度不一定听 setHeight 的（AppBarLayout 会按子项重算），
+                        // 所以这里按实测再兜一次：没压下来就用频道行高推算浮层底。
+                        int headBottom = hp[1] + fHead.getHeight();
+                        int curChH = fChannel.getHeight();
+                        if (curChH > 0 && fHead.getHeight() - curChH > dip(fHead, 6)) {
+                            headBottom = hp[1] + curChH;
                         }
-                        final int wantBottom = hp[1] + headH;
-                        final int fHeadH = headH;
-                        final boolean fShrank = shrank;
-                        fHead.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                try {
-                                    int[] cp = new int[2];
-                                    fInner.getLocationOnScreen(cp);
-                                    int delta = cp[1] - wantBottom;
-                                    if (delta > 0) {
-                                        ViewGroup.LayoutParams lp = fInner.getLayoutParams();
-                                        if (lp != null) {
-                                            lp.height = lp.height > 0
-                                                    ? lp.height + delta
-                                                    : fInner.getHeight() + delta;
-                                            fInner.setLayoutParams(lp);
-                                        }
-                                        fInner.setTranslationY(-delta);
-                                    }
-                                    Log.i("[书城] 收起「搜索框 + 分类」：行高 " + fRowH
-                                            + "，浮层" + (fShrank ? "自缩" : "手动压")
-                                            + "至 " + fHeadH + "，内容顶 " + fOldTop + "->"
-                                            + cp[1] + (delta > 0
-                                                    ? "（补提 " + delta + "）" : "（宿主自动上抬）"));
-                                } catch (Throwable t) {
-                                    Log.e("[书城] 收起后测量内容位置失败", t);
-                                }
+                        int delta = cp[1] - headBottom;
+                        if (delta <= 0) {
+                            Log.i("[书城] 删除「搜索框 + 分类」：内容已在浮层下面，不用补");
+                            return;
+                        }
+                        // 宿主只会压矮浮层，不会动内容。把让出来的 delta 补回去：
+                        //   1) 从内容块往上，凡是和它一样高的那几层（iox / hs）一起加高，
+                        //      不然平移之后底部会空出同样一截；
+                        //   2) 用 translationY 上移。改 topMargin 没用——宿主 layout 时会重置回 427。
+                        int baseH = fInner.getHeight();
+                        View v = fInner;
+                        for (int i = 0; i < 3 && v != null; i++) {
+                            // 只跟着「和内容块一样高」的那几层走，碰到更大的外层就停，
+                            // 免得把整页 ViewPager 也撑出屏幕。
+                            if (i > 0 && v.getHeight() != baseH) {
+                                break;
                             }
-                        });
+                            ViewGroup.LayoutParams lp = v.getLayoutParams();
+                            // 这两层宿主用的是 match_parent（-1），不能只加正值，直接换成具体高度
+                            if (lp != null && v.getHeight() > 0) {
+                                lp.height = v.getHeight() + delta;
+                                v.setLayoutParams(lp);
+                            }
+                            Object pv = v.getParent();
+                            v = pv instanceof View ? (View) pv : null;
+                        }
+                        fInner.setTranslationY(-delta);
+                        Log.i("[书城] 删除「搜索框 + 分类」：行高 " + fRowH + "，浮层底 "
+                                + headBottom + "，内容顶 " + fOldTop + " -> "
+                                + (fOldTop - delta) + "（上提 " + delta + "）");
                     } catch (Throwable t) {
-                        Log.e("[书城] 收起后测量浮层失败", t);
+                        Log.e("[书城] 删除后测量失败", t);
                     }
                 }
             });
@@ -1167,6 +1177,77 @@ public final class Clean {
             if (!done) {
                 mallWarn(why);
             }
+        }
+    }
+
+    /** 书城右上角的搜索图标（替代被删掉的那一整行搜索框）。 */
+    private static final String TAG_MALL_SEARCH = "fqmini_mall_search";
+
+    /**
+     * 在书城顶部浮层右上角放一个放大镜，点了进番茄自己的搜索页。
+     *
+     * 图标直接取宿主资源（fqreader_ic_search_entrance_dark / _light），跟原生一个画风；
+     * 搜索页不用反射、不用猜参数，用宿主自己的路由 URI：dragon1967://search
+     * （实测从书城点原搜索框，ActivityTaskManager 打出来的就是 dat=dragon1967://search/...）。
+     */
+    private static void injectSearchIcon(ViewGroup box) {
+        if (box == null) {
+            return;
+        }
+        try {
+            Context ctx = box.getContext();
+            if (ctx == null || box.findViewWithTag(TAG_MALL_SEARCH) != null) {
+                return;
+            }
+            ImageView icon = new ImageView(ctx);
+            icon.setTag(TAG_MALL_SEARCH);
+            icon.setImageResource(searchIcon(ctx));
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setContentDescription("搜索");
+            icon.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openSearch(v.getContext());
+                }
+            });
+            int size = dip(box, 22);
+            if (box instanceof FrameLayout) {
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
+                lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+                lp.rightMargin = dip(box, 16);
+                box.addView(icon, lp);
+            } else {
+                box.addView(icon, new ViewGroup.LayoutParams(size, size));
+            }
+            Log.i("[书城] 右上角已补搜索图标");
+        } catch (Throwable t) {
+            Log.e("[书城] 搜索图标注入失败", t);
+        }
+    }
+
+    /** 宿主自带的放大镜；深浅色各有一套，取不到就退回系统图标。 */
+    private static int searchIcon(Context ctx) {
+        int night = ctx.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        String want = night == Configuration.UI_MODE_NIGHT_YES
+                ? "fqreader_ic_search_entrance_light" : "fqreader_ic_search_entrance_dark";
+        int id = ctx.getResources().getIdentifier(want, "drawable", "com.dragon.read");
+        if (id == 0) {
+            id = ctx.getResources().getIdentifier("fqreader_global_menu_search32_dark",
+                    "drawable", "com.dragon.read");
+        }
+        return id != 0 ? id : android.R.drawable.ic_menu_search;
+    }
+
+    /** 打开番茄自己的搜索页（等价于点原来那行搜索框）。 */
+    static void openSearch(Context ctx) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("dragon1967://search"));
+            i.setPackage("com.dragon.read");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Throwable t) {
+            Log.e("[书城] 打开搜索页失败", t);
         }
     }
 
@@ -1529,7 +1610,7 @@ public final class Clean {
             return;
         }
 
-        // 书城顶部：「搜索框 + 分类」整行收起，频道行上顶、内容跟着上抬（见 squeezeMallHead）。
+        // 书城顶部：「搜索框 + 分类」整行删除，频道行上顶、内容跟着上抬（见 squeezeMallHead）。
         if ("分类".equals(t) && squeezeMallHead(tv)) {
             return;
         }
