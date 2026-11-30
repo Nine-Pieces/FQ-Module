@@ -46,8 +46,12 @@ import de.robv.android.xposed.XposedHelpers;
  * 2. 视图层的节点（横带、底栏那一行、列表里的推广格）不能 removeView —— 实测宿主
  *    会崩：书架 Fragment 的 lateinit 字段靠 findViewById 拿节点，SlidingTabLayout
  *    会按下标回读 tab。所以这些只能 GONE（不测量 / 不占位 / 不可点）。
- * 3. 列表里的格子用 INVISIBLE + 高度归零，并记进 SLOTS：列表复用时要能还原，
- *    免得出现「隐形书格」。固定不动的区块标 permanent，永不还原。
+ * 3. 列表里的推广格（导入本地书 / 听书推广 / 底部推荐块）：先收起（不闪），紧接着
+ *    从 adapter 的数据里真删（dropFromAdapter）。「导入本地书」那一格现在主要靠
+ *    Entrances 从源头不追加 —— 实测宿主每次刷新书架都会把它重新加回来，在 adapter 这层
+ *    删是下游堵，会拉锯；这里是宿主换版本、那个钩子对不上时的兜底。只有「下标对不上、分不清是不是书」
+ *    的时候才停留在收起状态，这时靠 ShelfTouch 断掉点击，并记进 SLOTS：
+ *    列表复用时要能还原，免得出现「隐形书格」。
  *
  * 【「看不见但点得动」】
  * 导入本地书那一格是宿主列表里的一项，宿主**按坐标**判断按了哪一项。
@@ -70,6 +74,14 @@ public final class Clean {
 
     /** 阅读页底部那条：发讨论 + 圈子。 */
     private static final String[] READER_ROW = {"发讨论", "圈子"};
+
+    /**
+     * 书籍详情页（阅读页里带封面那一屏）右上角的小字「听书」。
+     * 实测 7.4.7.32：它装在 BookCoverPageToolBar 里，是普通的 TextView，
+     * 同一组的另外几项（ux / divider / js1）本来就是 GONE，所以收掉它那一小块也就没了。
+     */
+    private static final String COVER_LISTEN = "听书";
+    private static final String COVER_TOOLBAR = "BookCoverPageToolBar";
 
     /** 书架底部推荐 / 最近看过这一整块：按列表项整块收，不只收标题。 */
     private static final String[] BLOCK_WORDS = {
@@ -95,6 +107,17 @@ public final class Clean {
     private static WeakReference<View> channelPager;
     /** 已经裁过的频道 adapter，省得每轮轮询都反射一遍。 */
     private static WeakReference<Object> trimmedAdapter;
+    /** 频道标签栏那一行（SlidingTabLayout 里装标签的 LinearLayout），页删完后用它重建标签。 */
+    private static WeakReference<ViewGroup> channelRow;
+    /** 裁剪前的频道页总数：标签栏自己存的那几份列表按这个长度认。 */
+    private static int channelTotal;
+    private static WeakReference<ViewGroup> tabsQueued;
+    private static WeakReference<ViewGroup> tabsFailed;
+    private static boolean rebuildingTabs;
+    /** 已经从数据源里删掉的列表格。同一格会按每个文字各进来一次，删一次就够。 */
+    private static final WeakHashMap<View, Boolean> DROPPED = new WeakHashMap<View, Boolean>();
+    /** 「删不掉」的原因只报一次，免得刷日志。 */
+    private static final WeakHashMap<Object, Boolean> UNDROPPABLE = new WeakHashMap<Object, Boolean>();
 
     private Clean() {
     }
@@ -174,7 +197,22 @@ public final class Clean {
             trimEntryChild(v);
             return;
         }
+        // 详情页右上角小字「听书」：自己是文字节点、或者工具条本身进树时，把里面那一项收掉。
+        // 工具条是整体 inflate 出来的：文字节点先进树时它上面几层还没挂上，
+        // 所以光认文字节点会漏，工具条进树时还要再过一遍它的子树。
+        if (v instanceof TextView) {
+            // 先比文字（便宜）再往上找工具条：addView 每秒几百次，文字节点占多数。
+            if (COVER_LISTEN.contentEquals(((TextView) v).getText())
+                    && inCoverToolbar(v)) {
+                killView(v, "详情页右上角听书");
+            }
+            return;
+        }
         if (!(v instanceof ViewGroup)) {
+            return;
+        }
+        if (cn.endsWith(COVER_TOOLBAR)) {
+            trimCoverToolbar((ViewGroup) v);
             return;
         }
         if (cn.equals("com.google.android.material.appbar.AppBarLayout")) {
@@ -214,6 +252,27 @@ public final class Clean {
         killView(child, "阅读页发讨论/圈子");
     }
 
+    private static boolean inCoverToolbar(View v) {
+        return ancestorOf(v, COVER_TOOLBAR, 4) != null;
+    }
+
+    /** 详情页工具条进树：把里面那一项「听书」收掉。只看文字节点，不深。 */
+    private static void trimCoverToolbar(View v) {
+        if (v == null || v instanceof TextView) {
+            if (v != null && COVER_LISTEN.equals(label((TextView) v))) {
+                killView(v, "详情页右上角听书");
+            }
+            return;
+        }
+        if (!(v instanceof ViewGroup)) {
+            return;
+        }
+        ViewGroup g = (ViewGroup) v;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            trimCoverToolbar(g.getChildAt(i));
+        }
+    }
+
     /**
      * 收起的统一入口。
      *
@@ -231,7 +290,7 @@ public final class Clean {
         if (v == null || isGoned(v)) {
             return;
         }
-        Log.i("[净化] 收起 " + why);
+        Log.i("[净化] 收起 " + why + "（" + shortName(v.getClass().getName()) + "）");
         markGone(v);
     }
 
@@ -287,15 +346,23 @@ public final class Clean {
         try {
             // 先在表里登记，再改可见性：哪怕当前已经是 GONE，也要记住它，
             // 否则宿主之后把它设回 VISIBLE 时守卫拦不住。
-            boolean already = v.getVisibility() == View.GONE;
             synchronized (GONED) {
                 GONED.put(v, Boolean.TRUE);
             }
             v.setVisibility(View.GONE);
-            if (!already) {
-                Log.i("[净化] 先手收起 " + shortName(v.getClass().getName()));
-            }
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** 这一格是不是已经登记在「已收起」表里（宿主反复把它设回可见时会重复进来）。 */
+    private static boolean slotted(View v) {
+        synchronized (SLOTS) {
+            for (int i = 0; i < SLOTS.size(); i++) {
+                if (SLOTS.get(i).ref.get() == v) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -396,6 +463,12 @@ public final class Clean {
                 return;
             }
             synchronized (SLOTS) {
+                // 同一块登记一次就够：宿主反复把它设回可见时会一再走到这里。
+                if (slotted(v)) {
+                    v.setVisibility(View.INVISIBLE);
+                    squash(v);
+                    return;
+                }
                 SLOTS.add(new Slot(v, name, null));
             }
             ViewGroup.LayoutParams p = v.getLayoutParams();
@@ -536,11 +609,16 @@ public final class Clean {
     /**
      * 频道标签栏只留「推荐 / 小说」。
      *
-     * 这里**不能** removeView：SlidingTabLayout 内部按子 View 下标算偏移，
+     * 这里**不能**自己 removeView：SlidingTabLayout 内部按子 View 下标算偏移，
      * 少一个就在 onPageScrolled 里对 null 取宽（实测直接 NPE 崩宿主）。
-     * 所以页面从 adapter 里真删（见 trimChannel），标签只做不占位、不可点。
+     * 正路是：页面从 adapter 里真删（见 trimChannel），再让宿主自己按页数重建标签
+     * （见 rebuildChannelTabs），重建不出来才退到「不占位、不可点」。
      */
     private static void keepChannel(ViewGroup row) {
+        // 页已经从数据源删过的话，让宿主按新的页数把标签重建一遍（只留前两个），
+        // 重建不成功再退到下面的 GONE。
+        channelRow = new WeakReference<ViewGroup>(row);
+        rebuildChannelTabs();
         StringBuilder killed = new StringBuilder();
         int changed = 0;
         for (int i = 0; i < row.getChildCount(); i++) {
@@ -587,6 +665,7 @@ public final class Clean {
                 return;
             }
             final int keep = CHANNEL_KEEP.length;
+            channelTotal = (Integer) XposedHelpers.callMethod(ad, "getCount");
             boolean changed = false;
             StringBuilder gone = new StringBuilder();
             for (java.lang.reflect.Field f : ad.getClass().getDeclaredFields()) {
@@ -632,10 +711,108 @@ public final class Clean {
                 XposedHelpers.callMethod(pager, "requestLayout");
                 Log.i("[频道] 已从页列表删除 " + gone.toString().trim()
                         + "，只剩 推荐 / 小说 两页");
+                rebuildChannelTabs();
             }
             trimmedAdapter = new WeakReference<Object>(ad);
         } catch (Throwable t) {
             Log.e("[频道] 删除频道失败", t);
+        }
+    }
+
+    /**
+     * 标签栏按页数重建：宿主的 n() 会先清空标签再加回「当前页数」个。
+     * 页已经删到 2 个，重建出来就只有「推荐 / 小说」两个标签，被删的页连标签都不存在。
+     *
+     * 不能在 addView 的回调里当场做 —— 那时宿主可能正在往标签栏里加第 3 个标签，
+     * 中途清空会崩。所以 post 到这一轮加完以后再做。
+     */
+    private static void rebuildChannelTabs() {
+        final ViewGroup row = channelRow == null ? null : channelRow.get();
+        if (row == null || trimmedAdapter == null || rebuildingTabs) {
+            return;
+        }
+        if (row.getChildCount() <= CHANNEL_KEEP.length) {
+            return;
+        }
+        if ((tabsQueued != null && tabsQueued.get() == row)
+                || (tabsFailed != null && tabsFailed.get() == row)) {
+            return;
+        }
+        tabsQueued = new WeakReference<ViewGroup>(row);
+        row.post(new Runnable() {
+            @Override
+            public void run() {
+                rebuildTabsNow(row);
+            }
+        });
+    }
+
+    private static void rebuildTabsNow(ViewGroup row) {
+        rebuildingTabs = true;
+        try {
+            ViewParent p = row.getParent();
+            if (!(p instanceof ViewGroup) || !p.getClass().getName().contains("SlidingTabLayout")) {
+                Log.w("[频道] 标签行的父容器不是 SlidingTabLayout（行=" + shortName(row.getClass().getName())
+                        + "，父=" + (p == null ? "null" : shortName(p.getClass().getName())) + "），不重建");
+                return;
+            }
+            Object tabs = p;
+            int keep = CHANNEL_KEEP.length;
+            // 标签栏自己存的那几份（标题 / 角标 / 红点…），长度等于原页数的都裁到前 keep 个。
+            // 必须全裁成功：只裁一份，宿主按下标取数据时会越界。
+            ArrayList<Object[]> done = new ArrayList<Object[]>();
+            boolean ok = true;
+            for (java.lang.reflect.Field f : tabs.getClass().getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                        || !List.class.isAssignableFrom(f.getType())) {
+                    continue;
+                }
+                f.setAccessible(true);
+                Object o = f.get(tabs);
+                if (!(o instanceof List) || ((List<?>) o).size() != channelTotal || channelTotal <= keep) {
+                    continue;
+                }
+                try {
+                    @SuppressWarnings("unchecked")
+                    List<Object> raw = (List<Object>) o;
+                    ArrayList<Object> tail = new ArrayList<Object>();
+                    while (raw.size() > keep) {
+                        tail.add(raw.remove(raw.size() - 1));
+                    }
+                    done.add(new Object[]{raw, tail});
+                } catch (Throwable t) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) {
+                for (Object[] d : done) {
+                    @SuppressWarnings("unchecked")
+                    List<Object> raw = (List<Object>) d[0];
+                    List<?> tail = (List<?>) d[1];
+                    for (int i = tail.size() - 1; i >= 0; i--) {
+                        raw.add(tail.get(i));
+                    }
+                }
+                tabsFailed = new WeakReference<ViewGroup>(row);
+                Log.w("[频道] 标签栏的列表改不动，标签保持收起状态");
+                return;
+            }
+            XposedHelpers.callMethod(tabs, "n");
+            int n = row.getChildCount();
+            if (n > keep) {
+                tabsFailed = new WeakReference<ViewGroup>(row);
+                Log.w("[频道] 标签重建后仍有 " + n + " 个，标签保持收起状态");
+            } else {
+                // 成功了就把「已排队」清掉：宿主哪天自己又把标签加满，还能再重建一次。
+                tabsQueued = null;
+                Log.i("[频道] 标签栏已重建，只剩 " + n + " 个标签");
+            }
+        } catch (Throwable t) {
+            tabsFailed = new WeakReference<ViewGroup>(row);
+            Log.w("[频道] 标签重建失败，标签保持收起状态：" + t);
+        } finally {
+            rebuildingTabs = false;
         }
     }
 
@@ -650,6 +827,10 @@ public final class Clean {
                     killBand(tv, r);
                     return;
                 }
+            }
+            // 详情页右上角小字「听书」：只在工具条里认，别处的同名文字不动
+            if (COVER_LISTEN.equals(t) && inCoverToolbar(tv)) {
+                killView(tv, "详情页右上角听书");
             }
             return;
         }
@@ -683,6 +864,7 @@ public final class Clean {
                 collapse(target, c, null, true);
                 if (cell != null) {
                     ShelfTouch.attach(parentView(cell));
+                    dropFromAdapter(cell, c);
                 }
                 return;
             }
@@ -694,6 +876,7 @@ public final class Clean {
                 if (cell != null) {
                     collapse(cell, b, null, true);
                     ShelfTouch.attach(parentView(cell));
+                    dropFromAdapter(cell, b);
                 } else {
                     killBand(tv, b);
                 }
@@ -786,6 +969,172 @@ public final class Clean {
     }
 
     /**
+     * 列表里的推广格：像频道页一样，直接从 adapter 的数据里删掉（这才是真删，
+     * collapse 只是把它收成不可见）。
+     *
+     * 只在能确认「下标对得上、删的不是书」时才动手，否则保持「收起 + 断点击」：
+     *  - adapter（连同它的宿主基类）里所有长度等于 getItemCount() 的 List 必须都能就地删，
+     *    有一份删不了就全部不动 —— 少删一份，宿主按下标取数据会越界；
+     *  - 宿主的项带类型号（getDataType）时只认类型号：必须是入口卡（10 加本地书 / 5 引导卡）；
+     *    没有类型号的列表才退回「要删的不能是多数派」。
+     */
+    private static void dropFromAdapter(View cell, String why) {
+        try {
+            if (DROPPED.containsKey(cell)) {
+                return;
+            }
+            // 实测 7.4.7.32：书架列表类名是 NestedBookshelfRecyclerview（小写 v），
+            // 区分大小写会漏判，这里必须忽略大小写（漏了就是静默退回「只收起、不真删」）。
+            ViewParent pv = cell.getParent();
+            if (pv == null) {
+                return;
+            }
+            if (!pv.getClass().getName().toLowerCase().contains("recyclerview")) {
+                undroppable(pv, "这一格不在列表里");
+                return;
+            }
+            Object ad = XposedHelpers.callMethod(pv, "getAdapter");
+            if (ad == null || ad.getClass().getName().contains("Concat")) {
+                return;
+            }
+            int pos = (Integer) XposedHelpers.callMethod(pv, "getChildAdapterPosition", cell);
+            int count = (Integer) XposedHelpers.callMethod(ad, "getItemCount");
+            if (pos < 0 || pos >= count || count <= 1) {
+                return;
+            }
+            ArrayList<Object[]> cands = new ArrayList<Object[]>();
+            for (Class<?> c = ad.getClass(); c != null && !c.getName().startsWith("android")
+                    && !c.getName().startsWith("java."); c = c.getSuperclass()) {
+                for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                            || !List.class.isAssignableFrom(f.getType())) {
+                        continue;
+                    }
+                    f.setAccessible(true);
+                    Object o = f.get(ad);
+                    if (o instanceof List && ((List<?>) o).size() == count) {
+                        cands.add(new Object[]{f, o});
+                    }
+                }
+            }
+            if (cands.isEmpty()) {
+                undroppable(ad, "数据不在等长列表里");
+                return;
+            }
+            List<?> first = (List<?>) cands.get(0)[1];
+            Object victim = first.get(pos);
+            if (victim == null) {
+                undroppable(ad, "这个下标上是空的");
+                return;
+            }
+            Integer vt = typeOf(victim);
+            if (vt != null) {
+                // 宿主给了类型号：只认类型号（书架的项全是同一个类，靠类型号区分书和入口卡）。
+                if (!isEntranceType(vt)) {
+                    undroppable(ad, "要删的不是入口卡 " + describe(cands, pos, count));
+                    return;
+                }
+            } else {
+                // 没有类型号：退回「多数派」判据 —— 要删的要是列表里的多数派，说明分不清，不动。
+                int same = 0;
+                for (Object e : first) {
+                    if (e != null && e.getClass() == victim.getClass()) {
+                        same++;
+                    }
+                }
+                if (same * 2 > count) {
+                    undroppable(ad, "要删的是多数派，分不清 " + describe(cands, pos, count));
+                    return;
+                }
+            }
+            ArrayList<Object[]> done = new ArrayList<Object[]>();
+            boolean ok = true;
+            for (Object[] c : cands) {
+                try {
+                    @SuppressWarnings("unchecked")
+                    List<Object> raw = (List<Object>) c[1];
+                    done.add(new Object[]{raw, raw.remove(pos)});
+                } catch (Throwable t) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) {
+                for (Object[] d : done) {
+                    @SuppressWarnings("unchecked")
+                    List<Object> raw = (List<Object>) d[0];
+                    raw.add(pos, d[1]);
+                }
+                undroppable(ad, "列表不可修改");
+                return;
+            }
+            DROPPED.put(cell, Boolean.TRUE);
+            synchronized (SLOTS) {
+                for (int i = SLOTS.size() - 1; i >= 0; i--) {
+                    if (SLOTS.get(i).ref.get() == cell) {
+                        SLOTS.remove(i);
+                    }
+                }
+            }
+            XposedHelpers.callMethod(ad, "notifyItemRemoved", pos);
+            Log.i("[书架] 已从数据源删除「" + why + "」：" + shortName(victim.getClass().getName())
+                    + "，列表剩 " + (count - 1) + " 项");
+        } catch (Throwable t) {
+            Log.d("[书架] 从数据源删除「" + why + "」失败：" + t);
+        }
+    }
+
+    /** 宿主给这一项的类型号；宿主没有这个方法就返回 null（表示只能退回「多数派」判据）。 */
+    private static Integer typeOf(Object item) {
+        try {
+            for (Class<?> c = item.getClass(); c != null; c = c.getSuperclass()) {
+                for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                    if (m.getName().equals("getDataType") && m.getParameterTypes().length == 0) {
+                        m.setAccessible(true);
+                        Object r = m.invoke(item);
+                        return r instanceof Integer ? (Integer) r : null;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    /**
+     * 这个类型号是不是「入口卡」。
+     * 实测 7.4.7.32，书架的每一项是 BookshelfModelState，getDataType()：
+     * 10 = 加本地书入口（createAddLocalBook），5 = 用户引导卡（BSUserGuideModel）；书是别的值。
+     * 只有这两种才删 —— 下标万一错位也只会删失败，不会把一本书从列表里抹掉。
+     */
+    private static boolean isEntranceType(int t) {
+        return t == 10 || t == 5;
+    }
+
+    /** 删不掉时的一行现场：每个候选列表叫什么、多长、各项的类型号。只跟着「删不掉」打一次。 */
+    private static String describe(ArrayList<Object[]> cands, int pos, int count) {
+        StringBuilder sb = new StringBuilder("{pos=").append(pos).append(" count=").append(count);
+        for (Object[] c : cands) {
+            java.lang.reflect.Field f = (java.lang.reflect.Field) c[0];
+            List<?> l = (List<?>) c[1];
+            sb.append(" | ").append(f.getName()).append('[').append(l.size()).append("] types=");
+            Integer t;
+            for (Object x : l) {
+                t = x == null ? null : typeOf(x);
+                sb.append(t == null ? "?" : String.valueOf(t)).append(',');
+            }
+        }
+        return sb.append('}').toString();
+    }
+
+    private static void undroppable(Object ad, String why) {
+        if (!UNDROPPABLE.containsKey(ad)) {
+            UNDROPPABLE.put(ad, Boolean.TRUE);
+            Log.i("[书架] 这类列表删不掉（" + why + "），保持收起：" + shortName(ad.getClass().getName()));
+        }
+    }
+
+    /**
      * 这个节点在不在阅读页里。
      *
      * 每扫一个 TextView 就要判一次（一页几百个），而判据只是 Activity 的类名，
@@ -858,6 +1207,12 @@ public final class Clean {
                 return;
             }
             synchronized (SLOTS) {
+                // 同一块登记一次就够：宿主反复把它设回可见时会一再走到这里。
+                if (slotted(v)) {
+                    v.setVisibility(View.INVISIBLE);
+                    squash(v);
+                    return;
+                }
                 SLOTS.add(new Slot(v, name, permanent ? null : probe));
             }
             v.setVisibility(View.INVISIBLE);

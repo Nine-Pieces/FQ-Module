@@ -8,6 +8,9 @@ JAVA="$TOOLS/jdk-17.0.2/bin"
 BT="$TOOLS/build-tools"
 AJ="$(cygpath -w "$TOOLS/android-35/android.jar")"
 XP="$(cygpath -w "$TOOLS/api-82.jar")"
+# 产物版本号：改版本时只需改这一行（清单里的 versionName 要同步）。
+VER="1.6.12"
+APK="out/FanqieLite-$VER.apk"
 
 export JAVA_HOME="$(cygpath -w "$TOOLS/jdk-17.0.2")"
 export PATH="$JAVA:$PATH"
@@ -62,7 +65,7 @@ if [ ! -f fq.ks ]; then
     -dname "CN=FqLite, OU=Mod, O=Local, L=CN, S=CN, C=CN" > /dev/null 2>&1
 fi
 "$BT/apksigner.bat" sign --ks fq.ks --ks-pass pass:fq123456 --key-pass pass:fq123456 \
-  --out "out/FanqieLite-1.6.8.apk" build/aligned.apk
-"$BT/apksigner.bat" verify --print-certs "out/FanqieLite-1.6.8.apk" | head -3
-ls -lh "out/FanqieLite-1.6.8.apk"
+  --out "$APK" build/aligned.apk
+"$BT/apksigner.bat" verify --print-certs "$APK" | head -3
+ls -lh "$APK"
 echo "OK"

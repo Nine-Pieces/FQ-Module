@@ -283,9 +283,36 @@ public final class Sweeper {
         }
     }
 
+    /** 这些类整个不许进视图树：宿主想插进来时当场拦下，控件等于不存在。 */
+    private static final String[] DROP_CLASSES = {"mk5.m", "jx6.q"};
+
+    static boolean isDropClass(String name) {
+        for (String d : DROP_CLASSES) {
+            if (d.equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** 广告位 / 浮件插进视图树的那一瞬间就收掉。 */
     private static void hookAddView() {
         XC_MethodHook hook = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                // 发帖钮 / 听书钮正常在 Entrances 里就让宿主不创建了；
+                // 这里是兜底：万一那边的判断点在哪个版本变了名，也不让它真的挂上来。
+                if (!Config.on(Config.K_PURIFY) || param.args == null || param.args.length < 1
+                        || !(param.args[0] instanceof View)) {
+                    return;
+                }
+                View v = (View) param.args[0];
+                if (isDropClass(v.getClass().getName())) {
+                    param.setResult(null);
+                    Log.i("[已删除] 不让插入 " + v.getClass().getName());
+                }
+            }
+
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (!Config.on(Config.K_PURIFY)) {
@@ -601,9 +628,27 @@ public final class Sweeper {
             return true;
         }
         for (String k : AD_CLASS_WORDS) {
-            if (low.contains(k)) {
+            if (hasWord(name, k)) {
                 return true;
             }
+        }
+        return false;
+    }
+
+    /**
+     * 关键词必须落在「单词开头」才算命中：类名是驼峰的，LoadView / ContinueReadView 里的
+     * "adview" 只是 lo-ad-view、re-ad-view 的巧合。实测 7.4.7.32：漫画章末的「继续阅读」
+     * （ComicBookEndContinueReadView）就是这样被当成广告收掉的。
+     * 单词开头 = 类名开头、紧跟 "."、或前一个字母是大写。
+     */
+    private static boolean hasWord(String name, String word) {
+        String low = name.toLowerCase();
+        int i = low.indexOf(word);
+        while (i >= 0) {
+            if (i == 0 || name.charAt(i - 1) == '.' || Character.isUpperCase(name.charAt(i - 1))) {
+                return true;
+            }
+            i = low.indexOf(word, i + 1);
         }
         return false;
     }
@@ -735,10 +780,19 @@ public final class Sweeper {
      * 否则会把正常页面点掉一块。
      */
     static boolean insideList(View v) {
+        return insideList(v, 8);
+    }
+
+    /**
+     * 同上，maxUp = 往上找几层。
+     * 类名忽略大小写：书架列表是 NestedBookshelfRecyclerview（小写 v），区分大小写会认不出来 ——
+     * 后果是带「金币」的书名被当胶囊收、每加一格书都白排一个底栏检查任务。
+     */
+    static boolean insideList(View v, int maxUp) {
         View cur = v;
-        for (int i = 0; i < 8 && cur != null; i++) {
-            String n = cur.getClass().getName();
-            if (n.contains("RecyclerView") || n.contains("ListView")) {
+        for (int i = 0; i < maxUp && cur != null; i++) {
+            String n = cur.getClass().getName().toLowerCase();
+            if (n.contains("recyclerview") || n.contains("listview")) {
                 return true;
             }
             ViewParent p = cur.getParent();

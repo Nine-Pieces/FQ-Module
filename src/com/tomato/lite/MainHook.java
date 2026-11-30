@@ -12,7 +12,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     public static final String HOST = "com.dragon.read";
-    public static final String VERSION = "1.6.8";
+    public static final String VERSION = "1.6.12";
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) throws Throwable {
@@ -41,6 +41,11 @@ public class MainHook implements IXposedHookLoadPackage {
             BottomBar.install(cl);
         } catch (Throwable t) {
             Log.e("底栏安装失败", t);
+        }
+        try {
+            Entrances.install(cl);
+        } catch (Throwable t) {
+            Log.e("入口删除安装失败", t);
         }
         Host.summary("总");
     }

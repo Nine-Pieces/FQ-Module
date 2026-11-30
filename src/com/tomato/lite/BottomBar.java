@@ -146,18 +146,9 @@ public final class BottomBar {
         });
     }
 
-    /** 这个容器是不是在 RecyclerView / ListView 里。 */
+    /** 这个容器是不是在 RecyclerView / ListView 里（判断统一放在 Sweeper，类名忽略大小写）。 */
     private static boolean insideList(View v) {
-        View cur = v;
-        for (int i = 0; i < 6 && cur != null; i++) {
-            String n = cur.getClass().getName();
-            if (n.contains("RecyclerView") || n.contains("ListView")) {
-                return true;
-            }
-            ViewParent p = cur.getParent();
-            cur = (p instanceof View) ? (View) p : null;
-        }
-        return false;
+        return Sweeper.insideList(v, 6);
     }
 
     // ---------------- 收掉 tab ----------------
