@@ -44,7 +44,7 @@ public final class Log {
         } catch (Throwable ignored) {
         }
         try {
-            android.util.Log.println(android.util.Log.INFO, TAG, body);
+            android.util.Log.e(TAG, body);
         } catch (Throwable ignored) {
         }
     }

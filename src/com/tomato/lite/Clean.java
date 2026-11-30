@@ -965,6 +965,292 @@ public final class Clean {
         }
     }
 
+    // ---------------- 书城顶部：删掉搜索行 ----------------
+
+    /** 压过顶部的页根，同一棵树只动一次。 */
+    private static final WeakHashMap<View, Boolean> MALL_TOP_DONE = new WeakHashMap<View, Boolean>();
+
+    /**
+     * 书城顶部：「搜索框 + 分类」整行真删，频道行（推荐 / 小说）顶到状态栏下，
+     * 搜索行只是收起（GONE），不真删；内容是否跟着上提交给宿主，不灵再补。
+     *
+     * 实测结构（7.4.7.32 / 1264x2780）：
+     * <pre>
+     *   ViewPager 页根 FrameLayout
+     *     +- 内容容器 [0,427]-[1264,2570]   &lt;- 自带 427px 顶部空档（不是 padding）
+     *     +- 顶部浮层 [0,140]-[1264,413]
+     *          +- FrameLayout
+     *               +- 搜索行 [140,301]（Compose 搜索框 + 「分类」）
+     *               +- 频道行 [269,413]（推荐 / 小说）
+     * </pre>
+     * 浮层和内容是**叠着的兄弟**：上滑一屏后两者坐标都不动，所以只把搜索行收起时，
+     * 内容未必会跟着上抬 —— 收起后等一帧实测，没抬再补，抬了就不动。
+     */
+    private static boolean squeezeMallHead(TextView cat) {
+        String why = "找搜索行";
+        boolean done = false;
+        try {
+            int screenW = cat.getRootView().getWidth();
+            if (screenW <= 0) {
+                return false;
+            }
+            // 1. 「分类」往上，第一个够宽又够矮的容器就是搜索行
+            ViewGroup row = null;
+            View up = cat;
+            for (int i = 0; i < 5; i++) {
+                Object p = up.getParent();
+                if (!(p instanceof ViewGroup)) {
+                    return false;
+                }
+                ViewGroup g = (ViewGroup) p;
+                if (g.getWidth() >= screenW * 3 / 4 && g.getHeight() > 0
+                        && g.getHeight() < dip(cat, 90)) {
+                    row = g;
+                    break;
+                }
+                up = g;
+            }
+            if (row == null || !hasInput(row)) {
+                return false;
+            }
+            // 2. 搜索行的兄弟里得装着「推荐 / 小说」，否则不是书城顶部
+            why = "找频道行";
+            if (!(row.getParent() instanceof ViewGroup)) {
+                return false;
+            }
+            ViewGroup box = (ViewGroup) row.getParent();
+            ViewGroup channel = null;
+            for (int i = 0; i < box.getChildCount(); i++) {
+                View c = box.getChildAt(i);
+                if (c != row && c instanceof ViewGroup
+                        && hasText(c, "推荐", 0) && hasText(c, "小说", 0)) {
+                    channel = (ViewGroup) c;
+                    break;
+                }
+            }
+            if (channel == null) {
+                return false;
+            }
+            // 3. 浮层的父就是 ViewPager 页根，页根里另一个（最高的）子就是内容容器
+            why = "找内容容器";
+            if (!(box.getParent() instanceof ViewGroup)) {
+                return false;
+            }
+            ViewGroup head = (ViewGroup) box.getParent();
+            if (!(head.getParent() instanceof ViewGroup)) {
+                return false;
+            }
+            ViewGroup page = (ViewGroup) head.getParent();
+            View content = null;
+            int best = 0;
+            for (int i = 0; i < page.getChildCount(); i++) {
+                View c = page.getChildAt(i);
+                if (c == head || c.getWidth() < screenW * 3 / 4) {
+                    continue;
+                }
+                if (c.getHeight() > best) {
+                    best = c.getHeight();
+                    content = c;
+                }
+            }
+            if (content == null) {
+                why = "页根里没有内容容器";
+                return false;
+            }
+            // 页根是 BookMallCoordinatorLayout：一个全屏 FrameLayout 装内容，一个 AppBarLayout 是浮层。
+            // 带 427px 顶部空档的是页面内容容器（宿主里 id 名就叫 iox），直接平移外面那层
+            // 会把整页背景一起带走，所以要拿到里面这一层。
+            View inner = null;
+            int ioxId = idOf(page, "iox");
+            if (ioxId != 0) {
+                inner = page.findViewById(ioxId);
+            }
+            if (inner == null) {
+                why = "找不到内容容器 iox";
+                return false;
+            }
+            // 4. 先量位置。preDraw 那会儿布局可能还没完成，坐标全是 0，
+            //    这时候动手会算出负的位移，白删一行且不再重试 —— 等下一轮。
+            int[] loc = new int[2];
+            inner.getLocationOnScreen(loc);
+            int oldContentTop = loc[1];
+            head.getLocationOnScreen(loc);
+            int headTop = loc[1];
+            if (headTop <= 0 || oldContentTop <= headTop
+                    || oldContentTop - headTop < row.getHeight()) {
+                // preDraw 时布局还没落定，坐标是 0（或还挤在一起）。过 500ms 再来一次。
+                why = "坐标还没出来";
+                schedule(head);
+                return false;
+            }
+            if (MALL_TOP_DONE.containsKey(page)) {
+                done = true;
+                return true;
+            }
+            MALL_TOP_DONE.put(page, Boolean.TRUE);
+
+            int rowH = row.getHeight();
+
+            // 5. 只收起，不真删。删子 View 会打乱宿主的子项序列（AppBarLayout 按下标取子、
+            //    ViewPager 复用时索引错位），用 GONE 让它不占位，剩下的交给宿主自己重排。
+            row.setVisibility(View.GONE);
+            if (channel.getTranslationY() != 0) {
+                channel.setTranslationY(0);
+            }
+            box.requestLayout();
+            head.requestLayout();
+
+            // 6. 一帧之后再验：宿主会不会自己把浮层压矮、把内容一起顶上来。
+            //    会 —— 什么都不用做；不会 —— 这时候才补，补的量按实测差值算，不猜。
+            final ViewGroup fBox = box;
+            final ViewGroup fHead = head;
+            final View fChannel = channel;
+            final View fInner = inner;
+            final int fOldTop = oldContentTop;
+            final int fRowH = rowH;
+            head.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        int[] hp = new int[2];
+                        fHead.getLocationOnScreen(hp);
+                        int headH = fHead.getHeight();
+                        int chH = fChannel.getHeight();
+                        boolean shrank = chH <= 0 || headH - chH <= dip(fHead, 6);
+                        if (!shrank && chH > 0) {
+                            // 浮层没跟着缩，手动压成一行
+                            setHeight(fBox, chH + fBox.getPaddingTop() + fBox.getPaddingBottom());
+                            setHeight(fHead, chH + fHead.getPaddingTop() + fHead.getPaddingBottom());
+                            headH = chH + fHead.getPaddingTop() + fHead.getPaddingBottom();
+                        }
+                        final int wantBottom = hp[1] + headH;
+                        final int fHeadH = headH;
+                        final boolean fShrank = shrank;
+                        fHead.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    int[] cp = new int[2];
+                                    fInner.getLocationOnScreen(cp);
+                                    int delta = cp[1] - wantBottom;
+                                    if (delta > 0) {
+                                        ViewGroup.LayoutParams lp = fInner.getLayoutParams();
+                                        if (lp != null) {
+                                            lp.height = lp.height > 0
+                                                    ? lp.height + delta
+                                                    : fInner.getHeight() + delta;
+                                            fInner.setLayoutParams(lp);
+                                        }
+                                        fInner.setTranslationY(-delta);
+                                    }
+                                    Log.i("[书城] 收起「搜索框 + 分类」：行高 " + fRowH
+                                            + "，浮层" + (fShrank ? "自缩" : "手动压")
+                                            + "至 " + fHeadH + "，内容顶 " + fOldTop + "->"
+                                            + cp[1] + (delta > 0
+                                                    ? "（补提 " + delta + "）" : "（宿主自动上抬）"));
+                                } catch (Throwable t) {
+                                    Log.e("[书城] 收起后测量内容位置失败", t);
+                                }
+                            }
+                        });
+                    } catch (Throwable t) {
+                        Log.e("[书城] 收起后测量浮层失败", t);
+                    }
+                }
+            });
+            done = true;
+            return true;
+        } catch (Throwable t) {
+            Log.e("[书城] 顶部处理失败（" + why + "）", t);
+            return false;
+        } finally {
+            if (!done) {
+                mallWarn(why);
+            }
+        }
+    }
+
+    /** 书城顶部没处理成的原因只报一次，免得每轮轮询刷屏。 */
+    private static boolean mallWarned;
+
+    private static void mallWarn(String why) {
+        if (mallWarned) {
+            return;
+        }
+        mallWarned = true;
+        Log.i("[书城] 顶部暂不处理（" + why + "）");
+    }
+
+    /** 行里得有个输入类的控件，才认它是搜索行。 */
+    private static boolean hasInput(View v) {
+        if (v == null) {
+            return false;
+        }
+        if (v instanceof android.widget.EditText) {
+            return true;
+        }
+        String cn = v.getClass().getName();
+        if (cn.contains("ComposeView") || cn.contains("EditText")) {
+            return true;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasInput(g.getChildAt(i))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 子树里有没有这段文字（频道标签埋在滚动条里，得往下找深一点）。 */
+    private static boolean hasText(View v, String want, int d) {
+        if (v == null || d > 14) {
+            return false;
+        }
+        if (v instanceof TextView && want.equals(label((TextView) v))) {
+            return true;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasText(g.getChildAt(i), want, d + 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void setHeight(View v, int h) {
+        try {
+            ViewGroup.LayoutParams lp = v.getLayoutParams();
+            if (lp != null && h > 0 && lp.height != h) {
+                lp.height = h;
+                v.setLayoutParams(lp);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 按宿主的资源名取 id：版本固定，混淆名反而是最稳的锚点。 */
+    private static int idOf(View v, String name) {
+        try {
+            return v.getResources().getIdentifier(name, "id", "com.dragon.read");
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private static int dip(View v, int dp) {
+        try {
+            return Math.round(dp * v.getResources().getDisplayMetrics().density);
+        } catch (Throwable t) {
+            return dp * 3;
+        }
+    }
+
     // ---------------- 书城顶部频道行 ----------------
 
     private static boolean isChannelRow(ViewGroup g) {
@@ -1243,7 +1529,10 @@ public final class Clean {
             return;
         }
 
-        // 书城搜索框右边的「分类」按钮：v1.6.14 起按用户要求保留原样（删了之后右边太空）。
+        // 书城顶部：「搜索框 + 分类」整行收起，频道行上顶、内容跟着上抬（见 squeezeMallHead）。
+        if ("分类".equals(t) && squeezeMallHead(tv)) {
+            return;
+        }
 
         // 书架末尾那一格「导入本地书 / 畅享免费听书」推广卡：连格子一起收，并断掉点击
         for (String c : CELL_TEXTS) {
