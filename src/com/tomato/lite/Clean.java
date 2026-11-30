@@ -285,11 +285,6 @@ public final class Clean {
             }
         } catch (Throwable ignored) {
         }
-        // 书架页和历史页的列表顶端差 25px，内容就对不齐，先把这个抹平。
-        try {
-            alignShelfLists(tabs.getRootView());
-        } catch (Throwable ignored) {
-        }
         try {
             Object pager = XposedHelpers.getObjectField(tabs, "V2");
             if (pager == null) {
@@ -316,6 +311,11 @@ public final class Clean {
             if (!full && !already) {
                 // 不是书架页（比如书城的频道栏），不碰
                 return;
+            }
+            // 确认是书架页后才抹平列表顶端：别的页面即使也有同名列表，也不能平移。
+            try {
+                alignShelfLists(tabs.getRootView());
+            } catch (Throwable ignored) {
             }
             // 确认是书架页：顺手把右上角两个按钮换成「设置」（切 tab 不触发 resume，只能在这儿补）
             BottomBar.injectSettingsLabel(Sweeper.currentActivity());
@@ -1509,12 +1509,13 @@ public final class Clean {
     // ---------------- 书城顶部：对齐书架页 + 内容上提 ----------------
 
     /**
-     * 书架页实测的基准（由 BottomBar 在书架页写入）：书架标签的左上角、tab 行高度。
-     * 书城的「推荐 / 小说」直接照这三条摆，保证两个页面顶栏是同一个位置。
-     * -1 表示还没去过书架页，用 dp 兜底值。
+     * 书架页实测的基准（由 BottomBar 在书架页写入）：书架标签左上角、历史标签右边缘、tab 行高度。
+     * 书城的「推荐 / 小说」直接照这几条摆，保证两个页面顶栏是同一个位置。
+     * -1 表示还没去过书架页，用 dp / 旧实测值兜底。
      */
     static int SHELF_TAB_LEFT = -1;
     static int SHELF_TAB_TOP = -1;
+    static int SHELF_TAB_RIGHT = -1;
     static int SHELF_ROW_H = -1;
 
     private static TextView tabTitle(View channel) {
@@ -1571,19 +1572,39 @@ public final class Clean {
     private static final WeakHashMap<View, Boolean> RIGHT_PINNED = new WeakHashMap<View, Boolean>();
 
     /**
-     * 把「小说」的右边缘钉在书架「历史」右边缘的位置（实测 x=350）。
-     * 书架那个 tab 容器带 R=56 右边距、靠右锚定；书城的容器 L=0/R=0 靠左锚定，
-     * 选中变宽时右边会往右飘 14px。这里按实测位置补差值，选中/未选中都能落回同一条竖线。
+     * 把「小说」的右边缘钉在书架「历史」右边缘的位置。
+     * 书架那个 tab 容器靠右锚定；书城的容器靠左锚定，选中变宽时右边会往右飘。
+     * 目标值优先取书架页现场量到的「历史」右边缘（兼容不同分辨率 / 密度）；
+     * 还没去过书架页时才退回 1264×2780 上的实测值 350。
      */
     private static void pinNovelRight(TextView second) {
         try {
             int[] loc = new int[2];
             second.getLocationOnScreen(loc);
             int right = loc[0] + second.getWidth();
+            // 基准是「历史」控件的右缘（实测 350）。但「说」比「史」字形窄 5px，
+            // 同样钉控件右缘时墨迹右会差 5px；再关掉 clip 后「小」左撇完整、整块
+            // 比历史宽 2px。把目标右移 5px，让「小说」墨迹左右同时贴合「历史」。
+            int target = (SHELF_TAB_RIGHT > 0 ? SHELF_TAB_RIGHT : 350) + 5;
             float cur = second.getTranslationX();
-            float want = cur + (350 - right);
+            float want = cur + (target - right);
             if (Math.abs(want - cur) > 1f) {
                 second.setTranslationX(want);
+            }
+            // 右锚是靠 translationX 把整块往左推实现的；选中后字变宽，推出去的左半边
+            // 会被父容器 clip 掉——「小」字最左那一撇被削成一条竖线。逐级关掉祖先的
+            // clipChildren，让左撇完整画出来（右缘仍钉在 target，不影响四态对齐）。
+            View p = second;
+            for (int i = 0; i < 6 && p != null; i++) {
+                Object o = p.getParent();
+                if (!(o instanceof ViewGroup)) {
+                    break;
+                }
+                ViewGroup g = (ViewGroup) o;
+                if (g.getClipChildren()) {
+                    g.setClipChildren(false);
+                }
+                p = g;
             }
         } catch (Throwable ignored) {
         }
@@ -1969,7 +1990,9 @@ public final class Clean {
                     continue;
                 }
                 List<?> l = (List<?>) o;
-                if (l.size() <= keep) {
+                // 只裁「页数」那几份等长列表。adapter 里可能还有缓存 / 监听器之类
+                // 长度不等于 getCount() 的 List，一并裁会误伤宿主数据。
+                if (l.size() <= keep || l.size() != channelTotal) {
                     continue;
                 }
                 for (int i = keep; i < l.size(); i++) {

@@ -8,6 +8,7 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.WeakHashMap;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -29,6 +30,10 @@ final class PopupGate {
 
     /** 开屏「跳过」的文案。 */
     private static final String[] SKIP_WORDS = {"跳过", "跳過", "SKIP", "Skip", "skip"};
+
+    /** 同一个 SplashActivity 在短时间内只排一轮点击（onCreate/onResume 都会触发）。 */
+    private static final WeakHashMap<Activity, Long> SPLASH_SCHEDULED =
+            new WeakHashMap<Activity, Long>();
 
     private PopupGate() {
     }
@@ -164,6 +169,19 @@ final class PopupGate {
     }
 
     private static void scheduleSkips(final Activity a) {
+        if (a == null) {
+            return;
+        }
+        // onCreate 和 onResume 都会调到这里，原来一轮会排 8 个点击任务；
+        // 3 秒内只排一轮，既去掉重复，又保留「按钮迟到时再试一次」的机会。
+        long now = System.currentTimeMillis();
+        synchronized (SPLASH_SCHEDULED) {
+            Long last = SPLASH_SCHEDULED.get(a);
+            if (last != null && now - last.longValue() < 3000L) {
+                return;
+            }
+            SPLASH_SCHEDULED.put(a, Long.valueOf(now));
+        }
         final WeakReference<Activity> wr = new WeakReference<Activity>(a);
         long[] delays = {120L, 400L, 800L, 1500L};
         for (long d : delays) {

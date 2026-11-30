@@ -399,7 +399,18 @@ public final class BottomBar {
             }
             Clean.SHELF_TAB_LEFT = p[0];
             Clean.SHELF_TAB_TOP = p[1];
-            Log.i("[书架] 顶栏基准：标签 " + p[0] + "," + p[1] + "，行高 " + Clean.SHELF_ROW_H);
+            // 「历史」是右锚定的那个标签：量它右边给书城「小说」当右锚目标。
+            // 这样换分辨率 / 密度时不用再改 350 这个写死的实测值。
+            TextView hist = findText(tabs, "历史", 0);
+            if (hist != null && hist.getWidth() > 0) {
+                int[] hr = new int[2];
+                hist.getLocationOnScreen(hr);
+                if (hr[0] > 0) {
+                    Clean.SHELF_TAB_RIGHT = hr[0] + hist.getWidth();
+                }
+            }
+            Log.i("[书架] 顶栏基准：标签 " + p[0] + "," + p[1]
+                    + "，历史右边 " + Clean.SHELF_TAB_RIGHT + "，行高 " + Clean.SHELF_ROW_H);
         } catch (Throwable ignored) {
         }
     }

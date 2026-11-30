@@ -9,8 +9,9 @@ BT="$TOOLS/build-tools"
 AJ="$(cygpath -w "$TOOLS/android-35/android.jar")"
 XP="$(cygpath -w "$TOOLS/api-82.jar")"
 # 产物版本号：改版本时只需改这一行（清单里的 versionName 要同步）。
-VER="1.6.56"
-APK="out/FanqieLite-$VER.apk"
+# 临时验证可用环境变量覆盖：VER=1.6.56-dev APK=out/FanqieLite-dev.apk bash build.sh
+VER="${VER:-1.6.59}"
+APK="${APK:-out/FanqieLite-$VER.apk}"
 
 export JAVA_HOME="$(cygpath -w "$TOOLS/jdk-17.0.2")"
 export PATH="$JAVA:$PATH"
@@ -34,10 +35,20 @@ echo "[2/6] aapt2 link"
 
 echo "[3/6] javac"
 find src -name '*.java' > build/sources.txt
+# 不能让 grep/true 吞掉 javac 的退出码：编译失败必须当场停下，
+# 否则下一步 d8 拿到的可能是上一次残留的 class（或干脆报一堆看不懂的错）。
+set +e
 "$JAVA/javac.exe" -source 8 -target 8 -nowarn -encoding UTF-8 \
   -classpath "$AJ;$XP" \
   -d build/classes \
-  @build/sources.txt 2>&1 | grep -v "^警告" || true
+  @build/sources.txt > build/javac.log 2>&1
+rc=$?
+set -e
+grep -v "^警告" build/javac.log || true
+if [ "$rc" -ne 0 ]; then
+  echo "javac 编译失败（退出码 $rc），详情见 build/javac.log" >&2
+  exit "$rc"
+fi
 ls build/classes/com/tomato/lite/MainHook.class > /dev/null
 
 echo "[4/6] d8"
