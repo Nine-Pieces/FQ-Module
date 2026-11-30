@@ -1109,7 +1109,7 @@ public final class Clean {
                 ((ViewGroup.MarginLayoutParams) clp).topMargin = 0;
                 channel.setLayoutParams(clp);
             }
-            injectSearchIcon(box);
+            injectSearchIcon(box, channel);
             box.requestLayout();
             head.requestLayout();
 
@@ -1152,6 +1152,14 @@ public final class Clean {
                             outer = fInner;
                         }
                         outer.setTranslationY(-delta);
+                        // 平移只是把整块挪上去，容器自己还是原来那么高，屏幕底部就会空出
+                        // 和 delta 一样高的一条（页面背景色）。所以把内容层按「本来的高度 + delta」
+                        // 重新加高，让它往下长到原来的底边；列表的相对位置一点没动。
+                        // 高度基准存起来（BASE_H），反复进来不会越加越高。
+                        // 列表不是直接挂在 iox 里的：中间还夹着同样高的几层（hs 之类），
+                        // 只加高最外面那层，里面那几层照样把内容裁在原来的底边，
+                        // 看着还是空一条。所以从内容层一路往上，到 outer 为止，逐层都加高。
+                        growChain(fInner, outer, delta);
                         // 上移之后宿主的「推荐榜 / 完本榜」会自己藏起来。等它重排完，
                         // 把这条找出来恢复可见（找得到就说明只是被藏，不是被删）。
                         // 内容容器被顶上去之后，列表的滚动位置会跟着偏 delta，第一个 item
@@ -1267,7 +1275,7 @@ public final class Clean {
      * 搜索页不用反射、不用猜参数，用宿主自己的路由 URI：dragon1967://search
      * （实测从书城点原搜索框，ActivityTaskManager 打出来的就是 dat=dragon1967://search/...）。
      */
-    private static void injectSearchIcon(ViewGroup box) {
+    private static void injectSearchIcon(ViewGroup box, ViewGroup channel) {
         if (box == null) {
             return;
         }
@@ -1288,7 +1296,7 @@ public final class Clean {
                     openSearch(v.getContext());
                 }
             });
-            int size = dip(box, 26);
+            int size = searchIconSize(box, channel);
             if (box instanceof FrameLayout) {
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
                 lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
@@ -1297,10 +1305,37 @@ public final class Clean {
             } else {
                 box.addView(icon, new ViewGroup.LayoutParams(size, size));
             }
-            Log.i("[书城] 右上角已补搜索图标");
+            Log.i("[书城] 右上角已补搜索图标（" + Math.round(size / box.getResources()
+                    .getDisplayMetrics().density * 10) / 10f + "dp）");
         } catch (Throwable t) {
             Log.e("[书城] 搜索图标注入失败", t);
         }
+    }
+
+    /**
+     * 图标画多大：跟「推荐 / 小说」里**选中放大**的那一个一样高。
+     *
+     * 两个标签字号不同（选中的那个变大变黑），取较大的那个当基准。
+     * axr 那颗放大镜是 87x87 的 webp，四周留了空白，墨迹只占控件约 74%，
+     * 所以控件的边长要比字号再放大一点，墨迹才和汉字一样高（乘 1.15 是实测换算）。
+     */
+    private static int searchIconSize(View v, ViewGroup channel) {
+        float ts = 0f;
+        if (channel != null) {
+            for (String t : CHANNEL_KEEP) {
+                TextView tv = textNode(channel, t, 0);
+                if (tv != null && tv.getTextSize() > ts) {
+                    ts = tv.getTextSize();
+                }
+            }
+        }
+        if (ts <= 0f) {
+            ts = dip(v, 17);
+        }
+        int size = Math.round(ts * 1.3f);
+        int lo = dip(v, 18);
+        int hi = dip(v, 25);
+        return Math.max(lo, Math.min(hi, size));
     }
 
     /**
@@ -1397,8 +1432,52 @@ public final class Clean {
         return false;
     }
 
-    private static void setHeight(View v, int h) {
-        try {
+    /** 内容层被平移之前的原始高度（同一个 View 只记第一次）。 */
+    private static final WeakHashMap<View, Integer> BASE_H = new WeakHashMap<View, Integer>();
+
+    /**
+     * 把内容层加高 delta，好让平移之后它的底边还停在原处（不然底部露出 delta 一条空白）。
+     *
+     * 高度写成「原始高度 + delta」而不是「当前高度 + delta」：这个页面会被反复重建/重扫，
+     * 用当前高度加会越加越高。原始高度第一次进来时记下，之后都按它算。
+     */
+    private static void growToBase(View v, int delta) {
+        if (v == null || delta <= 0) {
+            return;
+        }
+        Integer base;
+        synchronized (BASE_H) {
+            base = BASE_H.get(v);
+            if (base == null) {
+                base = v.getHeight();
+                if (base <= 0) {
+                    return;
+                }
+                BASE_H.put(v, base);
+            }
+        }
+        setHeight(v, base + delta);
+    }
+
+    private static void growChain(View inner, View outer, int delta) {
+        View cur = inner;
+        int guard = 0;
+        int n = 0;
+        StringBuilder sb = new StringBuilder();
+        while (cur != null && cur != outer && guard++ < 8) {
+            if (cur.getHeight() > 0) {
+                growToBase(cur, delta);
+                n++;
+                sb.append(shortName(cur.getClass().getName())).append('(')
+                        .append(cur.getHeight()).append(") ");
+            }
+            ViewParent p = cur.getParent();
+            cur = (p instanceof View) ? (View) p : null;
+        }
+        Log.i("[书城] 底部补高 " + delta + "px，加高 " + n + " 层：" + sb.toString().trim());
+    }
+
+    private static void setHeight(View v, int h) {        try {
             ViewGroup.LayoutParams lp = v.getLayoutParams();
             if (lp != null && h > 0 && lp.height != h) {
                 lp.height = h;
