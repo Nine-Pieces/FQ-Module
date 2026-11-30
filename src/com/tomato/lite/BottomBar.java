@@ -450,7 +450,33 @@ public final class BottomBar {
             lp.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
             box.addView(label, lp);
             injectedLabel = new WeakReference<View>(label);
-            Log.i("[设置] 已删除右上角搜索/更多，并在原位放入「设置」（右边距 " + gap + "px）");
+            // 容器自己离屏幕右边还有一段距离，光靠 padding 猜不准。等它自己量完，
+            // 按「文字右边缘距屏幕右边 = 16dp」反算一次，跟左边那个 tab 的边距对齐。
+            final TextView target = label;
+            label.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        View root = target.getRootView();
+                        int sw = root.getWidth();
+                        int[] loc = new int[2];
+                        target.getLocationOnScreen(loc);
+                        int viewRightGap = sw - (loc[0] + target.getWidth());
+                        int p = dp(target.getContext(), 16) - viewRightGap;
+                        if (p < 0) {
+                            p = 0;
+                        }
+                        if (Math.abs(p - target.getPaddingRight()) > 1) {
+                            target.setPadding(target.getPaddingLeft(), target.getPaddingTop(),
+                                    p, target.getPaddingBottom());
+                            Log.i("[设置] 右边距校正：" + p + "px（文字距屏右 "
+                                    + (viewRightGap + p) + "px）");
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+            Log.i("[设置] 已删除右上角搜索/更多，并在原位放入「设置」");
             return true;
         } catch (Throwable t) {
             Log.e("[设置] 右上角注入失败", t);
