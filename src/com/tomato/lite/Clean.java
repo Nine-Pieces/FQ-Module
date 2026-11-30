@@ -1304,15 +1304,18 @@ public final class Clean {
     }
 
     /**
-     * 放大镜图标：优先用「全局菜单」那颗 32 号（比搜索入口那颗粗、笔画深，跟书架右上角那颗最像），
-     * 取不到再退回搜索入口那颗，最后才用系统图标。
+     * 放大镜图标：直接用书架右上角那颗（drawable/axr），跟原生完全一致；
+     * 取不到再退回「全局菜单」32 号、搜索入口，最后才用系统图标。
      */
     private static int searchIcon(Context ctx) {
         int night = ctx.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK;
+        // axr 就是书架右上角那颗放大镜（87x87、线条粗、颜色深），混淆名，取不到再退回其它候选。
         String[] want = night == Configuration.UI_MODE_NIGHT_YES
-                ? new String[]{"fqreader_global_menu_search32_light", "fqreader_ic_search_entrance_light"}
-                : new String[]{"fqreader_global_menu_search32_dark", "fqreader_ic_search_entrance_dark"};
+                ? new String[]{"axr", "fqreader_global_menu_search32_light",
+                        "fqreader_ic_search_entrance_light"}
+                : new String[]{"axr", "fqreader_global_menu_search32_dark",
+                        "fqreader_ic_search_entrance_dark"};
         for (String name : want) {
             int id = ctx.getResources().getIdentifier(name, "drawable", "com.dragon.read");
             if (id != 0) {
