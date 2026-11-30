@@ -322,6 +322,86 @@ public final class BottomBar {
             return;
         }
         injectTopRight(box, tabs);
+        recordShelfMetrics(tabs);
+    }
+
+    /**
+     * 「设置」的竖向位置：和「书架 / 历史」**底对齐**。
+     *
+     * 汉字都坐在基线上，所以「底对齐」= 基线对齐。这里挑字号和「设置」最接近的那个标签
+     * （「设置」抄的是未选中态的字号，也就是「历史」那个）当基准，按基线差平移一次。
+     */
+    private static void alignLabelBaseline(TextView label, ViewGroup tabs) {
+        if (label == null || tabs == null) {
+            return;
+        }
+        try {
+            TextView ref = null;
+            float best = Float.MAX_VALUE;
+            for (String s : new String[]{"书架", "历史"}) {
+                TextView t = findText(tabs, s, 0);
+                if (t == null || t.getHeight() <= 0) {
+                    continue;
+                }
+                float d = Math.abs(t.getTextSize() - label.getTextSize());
+                if (d < best) {
+                    best = d;
+                    ref = t;
+                }
+            }
+            if (ref == null) {
+                return;
+            }
+            int[] rl = new int[2];
+            ref.getLocationOnScreen(rl);
+            int[] ll = new int[2];
+            label.getLocationOnScreen(ll);
+            int dy = (rl[1] + ref.getBaseline()) - (ll[1] + label.getBaseline());
+            if (dy != 0) {
+                label.setTranslationY(label.getTranslationY() + dy);
+                Log.i("[设置] 与「" + ref.getText() + "」底对齐：" + dy + "px");
+            }
+        } catch (Throwable t) {
+            Log.e("[设置] 底对齐失败", t);
+        }
+    }
+
+    /**
+     * 把书架页顶栏的基准量出来交给书城用：标签「书架」的左上角、tab 行高度。
+     * 书城的「推荐 / 小说」就照这组数摆，两个页面顶栏才会在同一水平线上。
+     */
+    private static void recordShelfMetrics(ViewGroup tabs) {
+        try {
+            TextView t = findText(tabs, "书架", 0);
+            if (t == null) {
+                return;
+            }
+            int[] p = new int[2];
+            t.getLocationOnScreen(p);
+            if (p[1] <= 0) {
+                return;
+            }
+            View root = t.getRootView();
+            int sw = root.getWidth();
+            // tab 行：往上找到第一个铺满屏宽、高度不到屏幕三分之一的容器
+            View cur = tabs;
+            for (int i = 0; i < 4 && cur != null; i++) {
+                ViewParent vp = cur.getParent();
+                if (!(vp instanceof View)) {
+                    break;
+                }
+                cur = (View) vp;
+                if (cur.getWidth() >= sw && cur.getHeight() > 0
+                        && cur.getHeight() < root.getHeight() / 3) {
+                    Clean.SHELF_ROW_H = cur.getHeight();
+                    break;
+                }
+            }
+            Clean.SHELF_TAB_LEFT = p[0];
+            Clean.SHELF_TAB_TOP = p[1];
+            Log.i("[书架] 顶栏基准：标签 " + p[0] + "," + p[1] + "，行高 " + Clean.SHELF_ROW_H);
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 找书架页那条 tab 行（含「书架」「历史」两个标签的 SlidingTabLayout）。 */
@@ -467,10 +547,12 @@ public final class BottomBar {
             // 容器自己离屏幕右边还有一段距离，光靠 padding 猜不准。等它自己量完，
             // 按「文字右边缘和底下书卡的右边缘对齐」反算一次。
             final TextView target = label;
+            final ViewGroup fTabs = tabs;
             label.post(new Runnable() {
                 @Override
                 public void run() {
                     try {
+                        alignLabelBaseline(target, fTabs);
                         View root = target.getRootView();
                         int sw = root.getWidth();
                         Context c = target.getContext();

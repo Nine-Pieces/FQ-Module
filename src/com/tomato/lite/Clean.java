@@ -138,9 +138,76 @@ public final class Clean {
         try {
             restoreReused();
             scan(root, 0);
+            tuneMallHead(root);
         } catch (Throwable t) {
             Log.e("Clean.process", t);
         }
+    }
+
+    /**
+     * 书城顶栏的「摆位」：回一次书城就校准一次。
+     *
+     * 搜索行删掉之后这条路径不会再被 scan 命中（文案没了），但书架页的基准是
+     * 后来才量到的，所以切回来时得再对一次；已经对过的量出来是 0，等于空跑。
+     */
+    private static void tuneMallHead(View root) {
+        View box = byId(root, "c_w");
+        View head = byId(root, "ij");
+        View channel = byId(root, "h5");
+        View inner = byId(root, "iox");
+        if (box == null || channel == null || head == null || inner == null) {
+            return;
+        }
+        final View page = head.getParent() instanceof View ? (View) head.getParent() : head;
+        alignChannelToShelf(head, channel);
+        int headH = targetHeadHeight(channel);
+        boolean sized = false;
+        if (headH > 0 && head.getHeight() != headH) {
+            setHeight(box, headH);
+            setHeight(head, headH);
+            box.requestLayout();
+            head.requestLayout();
+            sized = true;
+        }
+        // 这个页面之前上提过：宿主可能把层的高度改回去了（切 tab / 回书城都会），
+        // 按记住的上提量补一遍，位移和加高都是绝对值，重复执行没有副作用。
+        View outer = null;
+        int kuId = idOf(page, "ku_");
+        if (kuId != 0) {
+            outer = page.findViewById(kuId);
+        }
+        if (outer == null && inner.getParent() instanceof View) {
+            outer = (View) inner.getParent();
+        }
+        Integer lift = outer == null ? null : LIFT.get(outer);
+        if (lift != null) {
+            if (Math.abs(outer.getTranslationY() + lift) > 1) {
+                outer.setTranslationY(-lift);
+            }
+            growChain(inner, outer, lift);
+            return;
+        }
+        // 没动浮层高度、内容也已经贴着浮层底：什么都没发生，直接收工（这条路径调用很频繁）。
+        int[] cp = new int[2];
+        inner.getLocationOnScreen(cp);
+        int[] hp = new int[2];
+        head.getLocationOnScreen(hp);
+        if (!sized && cp[1] <= hp[1] + head.getHeight()) {
+            return;
+        }
+        final View fHead = head;
+        final View fInner = inner;
+        final View fPage = page;
+        final View fBox = box;
+        final View fChannel = channel;
+        head.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                int[] c = new int[2];
+                fInner.getLocationOnScreen(c);
+                liftContent(fHead, fInner, fPage, c[1], 0);
+            }
+        }, 160);
     }
 
     /**
@@ -1116,97 +1183,30 @@ public final class Clean {
             final View fHead = head;
             final View fInner = inner;
             final View fChannel = channel;
+            final View fBox = box;
             final int fOldTop = oldContentTop;
             final int fRowH = rowH;
-            head.post(new Runnable() {
+            // 先让频道行落到「书架 / 历史」那条线上、浮层高度也照书架的来，
+            // 等这两步重排完，再量浮层底去补内容（量早了拿到的是旧高度）。
+            head.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    try {
-                        int[] hp = new int[2];
-                        fHead.getLocationOnScreen(hp);
-                        int[] cp = new int[2];
-                        fInner.getLocationOnScreen(cp);
-                        // 浮层高度不一定听 setHeight 的（AppBarLayout 会按子项重算），
-                        // 所以这里按实测再兜一次：没压下来就用频道行高推算浮层底。
-                        int headBottom = hp[1] + fHead.getHeight();
-                        int curChH = fChannel.getHeight();
-                        if (curChH > 0 && fHead.getHeight() - curChH > dip(fHead, 6)) {
-                            headBottom = hp[1] + curChH;
-                        }
-                        int delta = cp[1] - headBottom;
-                        if (delta <= 0) {
-                            Log.i("[书城] 删除「搜索框 + 分类」：内容已在浮层下面，不用补");
-                            return;
-                        }
-                        // 宿主只会压矮浮层，不会动内容。把让出来的 delta 补回去：
-                        //   1) 从内容块往上，凡是和它一样高的那几层（iox / hs）一起加高，
-                        //      不然平移之后底部会空出同样一截；
-                        //   2) 用 translationY 上移。改 topMargin 没用——宿主 layout 时会重置回 427。
-                        // 平移最外层的内容容器（ku_，全屏那层），列表和它的父层一个像素都不动。
-                        View outer = null;
-                        int kuId = idOf(page, "ku_");
-                        if (kuId != 0) {
-                            outer = page.findViewById(kuId);
-                        }
-                        if (outer == null) {
-                            outer = fInner;
-                        }
-                        outer.setTranslationY(-delta);
-                        // 平移只是把整块挪上去，容器自己还是原来那么高，屏幕底部就会空出
-                        // 和 delta 一样高的一条（页面背景色）。所以把内容层按「本来的高度 + delta」
-                        // 重新加高，让它往下长到原来的底边；列表的相对位置一点没动。
-                        // 高度基准存起来（BASE_H），反复进来不会越加越高。
-                        // 列表不是直接挂在 iox 里的：中间还夹着同样高的几层（hs 之类），
-                        // 只加高最外面那层，里面那几层照样把内容裁在原来的底边，
-                        // 看着还是空一条。所以从内容层一路往上，到 outer 为止，逐层都加高。
-                        growChain(fInner, outer, delta);
-                        // 上移之后宿主的「推荐榜 / 完本榜」会自己藏起来。等它重排完，
-                        // 把这条找出来恢复可见（找得到就说明只是被藏，不是被删）。
-                        // 内容容器被顶上去之后，列表的滚动位置会跟着偏 delta，第一个 item
-                        // （「推荐榜 / 完本榜」那条就在它顶部）被滚到浮层底下。等布局落定再滚回顶部。
-                        fHead.postDelayed(new Runnable() {
-                            @Override
-                            public void run() {
-                                View rv = firstRecycler(fInner);
-                                if (rv != null) {
-                                    try {
-                                        rv.getClass().getMethod("scrollToPosition", int.class)
-                                                .invoke(rv, 0);
-                                    } catch (Throwable ignored) {
-                                    }
-                                    try {
-                                        rv.getClass().getMethod("scrollBy", int.class, int.class)
-                                                .invoke(rv, 0, -delta);
-                                    } catch (Throwable ignored) {
-                                    }
-                                }
-                            }
-                        }, 260);
-                        fHead.postDelayed(new Runnable() {
-                            @Override
-                            public void run() {
-                                View tab = findLabel(fInner, "推荐榜");
-                                if (tab == null) {
-                                    return;
-                                }
-                                View cur = tab;
-                                for (int i = 0; i < 6 && cur != null; i++) {
-                                    if (cur.getVisibility() != View.VISIBLE) {
-                                        cur.setVisibility(View.VISIBLE);
-                                    }
-                                    Object p = cur.getParent();
-                                    cur = p instanceof View ? (View) p : null;
-                                }
-                            }
-                        }, 900);
-                        Log.i("[书城] 删除「搜索框 + 分类」：行高 " + fRowH + "，浮层底 "
-                                + headBottom + "，内容顶 " + fOldTop + " -> "
-                                + (fOldTop - delta) + "（上提 " + delta + "）");
-                    } catch (Throwable t) {
-                        Log.e("[书城] 删除后测量失败", t);
+                    alignChannelToShelf(fHead, fChannel);
+                    int headH = targetHeadHeight(fChannel);
+                    if (headH > 0) {
+                        setHeight(fBox, headH);
+                        setHeight(fHead, headH);
+                        fBox.requestLayout();
+                        fHead.requestLayout();
                     }
+                    fHead.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            liftContent(fHead, fInner, page, fOldTop, fRowH);
+                        }
+                    }, 140);
                 }
-            });
+            }, 60);
             done = true;
             return true;
         } catch (Throwable t) {
@@ -1299,8 +1299,10 @@ public final class Clean {
             int size = searchIconSize(box, channel);
             if (box instanceof FrameLayout) {
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
-                lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-                lp.rightMargin = dip(box, 16);
+                // 底对齐：墨迹在控件里上下各留 13%，所以控件底边压到「汉字底 + 13%」就等于笔画底齐。
+                lp.gravity = Gravity.END | Gravity.BOTTOM;
+                lp.rightMargin = dip(box, 19);
+                lp.bottomMargin = dip(box, 9);
                 box.addView(icon, lp);
             } else {
                 box.addView(icon, new ViewGroup.LayoutParams(size, size));
@@ -1323,7 +1325,7 @@ public final class Clean {
         float ts = 0f;
         if (channel != null) {
             for (String t : CHANNEL_KEEP) {
-                TextView tv = textNode(channel, t, 0);
+                TextView tv = textDeep(channel, t, 0);
                 if (tv != null && tv.getTextSize() > ts) {
                     ts = tv.getTextSize();
                 }
@@ -1432,6 +1434,205 @@ public final class Clean {
         return false;
     }
 
+    // ---------------- 书城顶部：对齐书架页 + 内容上提 ----------------
+
+    /**
+     * 书架页实测的基准（由 BottomBar 在书架页写入）：书架标签的左上角、tab 行高度。
+     * 书城的「推荐 / 小说」直接照这三条摆，保证两个页面顶栏是同一个位置。
+     * -1 表示还没去过书架页，用 dp 兜底值。
+     */
+    static int SHELF_TAB_LEFT = -1;
+    static int SHELF_TAB_TOP = -1;
+    static int SHELF_ROW_H = -1;
+
+    private static TextView tabTitle(View channel) {
+        if (channel == null) {
+            return null;
+        }
+        for (String t : CHANNEL_KEEP) {
+            TextView tv = textDeep(channel, t, 0);
+            if (tv != null) {
+                return tv;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 深一点的文案查找：频道行的标签藏在「行 → 横滑 → 内层 Linear → 又一个容器 → TextView」
+     * 里，textNode 只肯往下走 6 层，够不着，所以这里放到 14 层。
+     */
+    private static TextView textDeep(View v, String text, int depth) {
+        if (v == null || depth > 14) {
+            return null;
+        }
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            return cs != null && text.contentEquals(cs.toString().trim()) ? (TextView) v : null;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                TextView r = textDeep(g.getChildAt(i), text, depth + 1);
+                if (r != null) {
+                    return r;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 把「推荐 / 小说」摆到书架标签的位置（横向也一起对齐）。
+     *
+     * 【为什么不靠平移/内边距】
+     * 这一行在宿主的 Toolbar 里，平移会被下一次排版冲掉（平移没落地还会反复累加，
+     * 实测一度被顶到 -252px），给 SlidingTabLayout 加 padding 只会让内边距无限变大、
+     * 文字纹丝不动。所以只改「绝对值」的布局参数，宿主不管排几次版结果都一样：
+     *
+     *  - 竖向：书城的标签行比书架多两处 —— 顶部多 14px 内边距、行内高 105 而书架 91。
+     *    把这两处改回书架的规格，标签自然落在同一水平线上（标签是贴行底摆的）。
+     *  - 横向：标签左边那 28px 是 tab 自己的 paddingLeft，两边一样，不用管；
+     *    把 SlidingTabLayout 的 leftMargin 从 14 加到 28 就对齐了。
+     */
+    private static void alignChannelToShelf(View head, View channel) {
+        TextView tv = tabTitle(channel);
+        if (tv == null) {
+            return;
+        }
+        try {
+            // 1) 浮层顶部的内边距去掉（书架那条 tab 行是贴着状态栏底下开始的）
+            if (head != null && head.getPaddingTop() > 0) {
+                head.setPadding(head.getPaddingLeft(), 0, head.getPaddingRight(),
+                        head.getPaddingBottom());
+                head.requestLayout();
+                Log.i("[书城] 浮层顶部内边距 " + head.getPaddingTop() + " -> 0");
+            }
+            // 2) 找到标签所在的那条 SlidingTabLayout，把它里面的行高改回 26dp
+            View strip = null;
+            View cur = tv;
+            for (int i = 0; i < 8 && cur != null; i++) {
+                if (cur.getClass().getName().contains("SlidingTabLayout")) {
+                    strip = cur;
+                    break;
+                }
+                Object p = cur.getParent();
+                cur = p instanceof View ? (View) p : null;
+            }
+            if (strip instanceof ViewGroup && ((ViewGroup) strip).getChildCount() > 0) {
+                View inner = ((ViewGroup) strip).getChildAt(0);
+                ViewGroup.LayoutParams lp = inner.getLayoutParams();
+                int want = dip(channel, 26);
+                if (lp != null && lp.height != want) {
+                    lp.height = want;
+                    inner.setLayoutParams(lp);
+                    Log.i("[书城] 标签行高 " + inner.getHeight() + " -> " + want);
+                }
+                // 3) 横向：leftMargin 14 -> 28（多出来的 14 就是和书架差的那 4dp）
+                ViewGroup.LayoutParams slp = strip.getLayoutParams();
+                if (slp instanceof ViewGroup.MarginLayoutParams) {
+                    ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) slp;
+                    int target = dip(channel, 8);
+                    if (m.leftMargin != target) {
+                        m.leftMargin = target;
+                        strip.setLayoutParams(m);
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Log.e("[书城] 频道行对齐失败", t);
+        }
+    }
+
+    /** 浮层压成多高：书架那条 tab 行多高就多高（没有基准时按 36dp，实测 126px）。 */
+    private static int targetHeadHeight(View channel) {
+        if (SHELF_ROW_H > 0) {
+            return SHELF_ROW_H;
+        }
+        return channel == null ? 0 : dip(channel, 36);
+    }
+
+    /**
+     * 浮层压矮之后把内容补上来。
+     *
+     * 宿主只会压矮浮层，不会动内容。把让出来的 delta 补回去：
+     *  1) 用 translationY 把最外层内容容器（ku_）上移，列表和它的父层一个像素不动——
+     *     只要动列表自己那层，宿主的「推荐榜 / 完本榜」切换条就会自己消失；
+     *  2) 平移之后容器底边也跟着上移，屏幕底部会空出同高的一条，所以再从内容层
+     *     一路往上到 ku_，逐层按「原始高度 + delta」加高（见 growChain）。
+     */
+    private static void liftContent(View head, View inner, View page, int oldContentTop, int rowH) {
+        try {
+            int[] hp = new int[2];
+            head.getLocationOnScreen(hp);
+            int[] cp = new int[2];
+            inner.getLocationOnScreen(cp);
+            int headBottom = hp[1] + head.getHeight();
+            final int delta = cp[1] - headBottom;
+            if (delta <= 0) {
+                // 已经贴住了（每次页面里加控件都会调到这里，不算异常，明细级日志）
+                Log.d("[书城] 内容已在浮层下面，不用上提（浮层底 " + headBottom + "）");
+                return;
+            }
+            View outer = null;
+            int kuId = idOf(page, "ku_");
+            if (kuId != 0) {
+                outer = page.findViewById(kuId);
+            }
+            if (outer == null) {
+                outer = inner;
+            }
+            outer.setTranslationY(-delta);
+            LIFT.put(outer, delta);
+            growChain(inner, outer, delta);
+
+            // 内容被顶上去之后，列表的滚动位置会跟着偏 delta，第一个 item
+            // （「推荐榜 / 完本榜」那条就在它顶部）被滚到浮层底下。等布局落定再滚回顶部。
+            final View fInner = inner;
+            head.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    View rv = firstRecycler(fInner);
+                    if (rv == null) {
+                        return;
+                    }
+                    try {
+                        rv.getClass().getMethod("scrollToPosition", int.class).invoke(rv, 0);
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        rv.getClass().getMethod("scrollBy", int.class, int.class)
+                                .invoke(rv, 0, -delta);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, 260);
+            // 上移之后宿主的「推荐榜 / 完本榜」偶尔会自己藏起来，找得到就恢复可见。
+            head.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    View tab = findLabel(fInner, "推荐榜");
+                    View cur = tab;
+                    for (int i = 0; i < 6 && cur != null; i++) {
+                        if (cur.getVisibility() != View.VISIBLE) {
+                            cur.setVisibility(View.VISIBLE);
+                        }
+                        Object p = cur.getParent();
+                        cur = p instanceof View ? (View) p : null;
+                    }
+                }
+            }, 900);
+            Log.i("[书城] 删除「搜索框 + 分类」：行高 " + rowH + "，浮层底 "
+                    + headBottom + " -> 内容顶 " + (oldContentTop - delta) + "（上提 " + delta + "）");
+        } catch (Throwable t) {
+            Log.e("[书城] 内容上提失败", t);
+        }
+    }
+
+
+    /** 已经上提过的外层容器 -> 上提量。宿主后来把层高改回去时，靠它补回来。 */
+    private static final WeakHashMap<View, Integer> LIFT = new WeakHashMap<View, Integer>();
+
     /** 内容层被平移之前的原始高度（同一个 View 只记第一次）。 */
     private static final WeakHashMap<View, Integer> BASE_H = new WeakHashMap<View, Integer>();
 
@@ -1441,9 +1642,9 @@ public final class Clean {
      * 高度写成「原始高度 + delta」而不是「当前高度 + delta」：这个页面会被反复重建/重扫，
      * 用当前高度加会越加越高。原始高度第一次进来时记下，之后都按它算。
      */
-    private static void growToBase(View v, int delta) {
+    private static boolean growToBase(View v, int delta) {
         if (v == null || delta <= 0) {
-            return;
+            return false;
         }
         Integer base;
         synchronized (BASE_H) {
@@ -1451,39 +1652,62 @@ public final class Clean {
             if (base == null) {
                 base = v.getHeight();
                 if (base <= 0) {
-                    return;
+                    return false;
                 }
                 BASE_H.put(v, base);
             }
         }
-        setHeight(v, base + delta);
+        return setHeight(v, base + delta);
     }
 
     private static void growChain(View inner, View outer, int delta) {
         View cur = inner;
         int guard = 0;
         int n = 0;
+        int base0 = inner == null ? 0 : inner.getHeight();
         StringBuilder sb = new StringBuilder();
         while (cur != null && cur != outer && guard++ < 8) {
-            if (cur.getHeight() > 0) {
-                growToBase(cur, delta);
-                n++;
-                sb.append(shortName(cur.getClass().getName())).append('(')
-                        .append(cur.getHeight()).append(") ");
+            int h = cur.getHeight();
+            // 只加高「和内容层差不多高」的那几层（它们才是把内容裁住的）。
+            // 已经铺满整屏的外层本来就够高，再加就会顶出页面。
+            if (h > 0 && h <= base0 + dip(cur, 24)) {
+                if (growToBase(cur, delta)) {
+                    n++;
+                    sb.append(shortName(cur.getClass().getName())).append('(')
+                            .append(cur.getHeight()).append(") ");
+                }
             }
             ViewParent p = cur.getParent();
             cur = (p instanceof View) ? (View) p : null;
         }
-        Log.i("[书城] 底部补高 " + delta + "px，加高 " + n + " 层：" + sb.toString().trim());
+        if (n > 0) {
+            Log.i("[书城] 底部补高 " + delta + "px，加高 " + n + " 层：" + sb.toString().trim());
+        }
     }
 
-    private static void setHeight(View v, int h) {        try {
+    private static boolean setHeight(View v, int h) {
+        try {
             ViewGroup.LayoutParams lp = v.getLayoutParams();
             if (lp != null && h > 0 && lp.height != h) {
                 lp.height = h;
                 v.setLayoutParams(lp);
+                return true;
             }
         } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /** 按宿主的资源名取 View。 */
+    private static View byId(View root, String name) {
+        if (root == null) {
+            return null;
+        }
+        int id = idOf(root, name);
+        try {
+            return id == 0 ? null : root.findViewById(id);
+        } catch (Throwable t) {
+            return null;
         }
     }
 
