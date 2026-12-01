@@ -1,7 +1,10 @@
-package com.tomato.lite;
+package com.tomato.lite.core;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+
+import com.tomato.lite.api.Xp;
+import com.tomato.lite.api.XpHook;
 
 
 /**
@@ -14,7 +17,7 @@ import java.lang.reflect.Modifier;
  *   3. 每条结果都记 [OK]/[--]，最后汇总一行「命中 N / 缺失 M」，
  *      看日志一眼就能知道是「适配没对上」还是「逻辑没生效」。
  */
-final class Host {
+public final class Host {
 
     private static int okCount;
     private static int missCount;
@@ -22,21 +25,21 @@ final class Host {
     private Host() {
     }
 
-    static void ok(String what) {
+    public static void ok(String what) {
         synchronized (Host.class) {
             okCount++;
         }
         Log.i("  [OK] " + what);
     }
 
-    static void miss(String what) {
+    public static void miss(String what) {
         synchronized (Host.class) {
             missCount++;
         }
         Log.i("  [--] " + what + "（本版本没有，已跳过）");
     }
 
-    static void summary(String tag) {
+    public static void summary(String tag) {
         int ok;
         int miss;
         synchronized (Host.class) {
@@ -46,7 +49,7 @@ final class Host {
         Log.i("[" + tag + "] hook 结果：命中 " + ok + " 项，缺失 " + miss + " 项");
     }
 
-    static Class<?> cls(ClassLoader cl, String name) {
+    public static Class<?> cls(ClassLoader cl, String name) {
         try {
             return Xp.findClassIfExists(name, cl);
         } catch (Throwable t) {
@@ -54,7 +57,7 @@ final class Host {
         }
     }
 
-    static Class<?> firstCls(ClassLoader cl, String... names) {
+    public static Class<?> firstCls(ClassLoader cl, String... names) {
         for (String n : names) {
             Class<?> c = cls(cl, n);
             if (c != null) {
@@ -65,7 +68,7 @@ final class Host {
     }
 
     /** 该类上有没有这个名字的方法（重载只算一个）。 */
-    static int count(Class<?> c, String name) {
+    public static int count(Class<?> c, String name) {
         if (c == null) {
             return 0;
         }
@@ -81,7 +84,7 @@ final class Host {
         return n;
     }
 
-    static boolean isBool(Method m) {
+    public static boolean isBool(Method m) {
         return m != null && m.getReturnType() == Boolean.TYPE;
     }
 
@@ -89,7 +92,7 @@ final class Host {
      * 把某方法（含全部重载）的返回值改成固定布尔。
      * 只在返回类型确实是 boolean 时才改，避免把 void/对象方法改坏。
      */
-    static boolean hookBool(Class<?> c, String method, final boolean value, final String featureKey) {
+    public static boolean hookBool(Class<?> c, String method, final boolean value, final String featureKey) {
         if (c == null) {
             miss(method);
             return false;
@@ -118,37 +121,8 @@ final class Host {
         }
     }
 
-    /** 直接把方法掐断（返回 null / false / 0，按返回类型给默认值）。 */
-    static boolean hookKill(Class<?> c, String method, final String featureKey, final String why) {
-        if (c == null) {
-            miss(method);
-            return false;
-        }
-        if (count(c, method) == 0) {
-            miss(c.getSimpleName() + "#" + method);
-            return false;
-        }
-        try {
-            Xp.hookAllMethods(c, method, new XpHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) {
-                    if (!Config.on(featureKey)) {
-                        return;
-                    }
-                    param.setResult(defaultOf(param.method));
-                    Log.d("  [" + why + "] 已阻断 " + nameOf(param.method));
-                }
-            });
-            ok(c.getSimpleName() + "#" + method + "（阻断）");
-            return true;
-        } catch (Throwable t) {
-            Log.e("挂 " + c.getName() + "#" + method + " 失败", t);
-            return false;
-        }
-    }
-
     /** 按返回类型给一个「空结果」，避免把 void 方法设成 null 之外的怪东西。 */
-    static Object defaultOf(Object member) {
+    public static Object defaultOf(Object member) {
         if (!(member instanceof Method)) {
             return null;
         }
@@ -174,16 +148,8 @@ final class Host {
         return null;
     }
 
-    static String nameOf(Object member) {
-        if (member instanceof Method) {
-            Method m = (Method) member;
-            return m.getDeclaringClass().getSimpleName() + "#" + m.getName();
-        }
-        return String.valueOf(member);
-    }
-
     /** 参数列表里第一个类型等于 type 的下标，没有则 -1。 */
-    static int indexOfParam(Method m, Class<?> type) {
+    public static int indexOfParam(Method m, Class<?> type) {
         Class<?>[] ps = m.getParameterTypes();
         for (int i = 0; i < ps.length; i++) {
             if (ps[i] == type) {
@@ -193,7 +159,7 @@ final class Host {
         return -1;
     }
 
-    static boolean isStatic(Method m) {
+    public static boolean isStatic(Method m) {
         return Modifier.isStatic(m.getModifiers());
     }
 }

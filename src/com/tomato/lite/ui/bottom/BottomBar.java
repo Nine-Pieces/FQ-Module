@@ -1,4 +1,4 @@
-package com.tomato.lite;
+package com.tomato.lite.ui.bottom;
 
 import android.app.Activity;
 import android.content.Context;
@@ -19,9 +19,17 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.tomato.lite.api.Xp;
+import com.tomato.lite.core.Config;
+import com.tomato.lite.core.Host;
+import com.tomato.lite.core.HostSettings;
+import com.tomato.lite.core.Log;
+import com.tomato.lite.ui.Clean;
+import com.tomato.lite.ui.Sweeper;
+
 
 /**
- * 底栏：只留「书架」「书城」，并在书架顶部「圈子」右侧补一个「设置」。
+ * 底栏：只留「书架」「书城」两个 tab；书架右上角补一个「设置」入口。
  *
  * 【为什么不再依赖宿主的方法】
  * 1.2.0 掐了 UIServiceImpl#hasVideoTab / hasVideoFeedTab / providerPolarisMainTabButton，
@@ -41,7 +49,7 @@ import java.util.List;
  */
 public final class BottomBar {
 
-    static final String TAG_SETTINGS = "fqmini_settings";
+    public static final String TAG_SETTINGS = "fqmini_settings";
 
     private static final String CIRCLE = "圈子";
 
@@ -54,15 +62,10 @@ public final class BottomBar {
     /** 认定「这是底栏」用的文案池。 */
     private static final String[] BAR_WORDS = {"书城", "书架", "短剧", "赚钱", "我的", "视频", "福利"};
 
-    /** 认定「这是书架顶部 tab 行」用的文案池。 */
-    private static final String[] SHELF_TABS = {
-            "书架", "历史", "收藏", "圈子", "关注", "推荐", "精选", "出版", "听书", "分类", "完结", "榜单"
-    };
-
     private BottomBar() {
     }
 
-    static void install(ClassLoader cl) {
+    public static void install(ClassLoader cl) {
         hookUiService(cl);
     }
 
@@ -76,7 +79,7 @@ public final class BottomBar {
      *
      * @return true 表示这条文案已经归底栏处理，Sweeper 不用再按广告规则判断
      */
-    static boolean onShortText(final TextView tv, String s) {
+    public static boolean onShortText(final TextView tv, String s) {
         if (tv == null || s == null || s.length() == 0 || s.length() > 4) {
             return false;
         }
@@ -115,7 +118,7 @@ public final class BottomBar {
      * 视图插进树里的那一刻顺手检查：这个容器是不是刚变成底栏。
      * 同样由 Sweeper 那一个 addView 钩子分发过来（重复挂钩会互相覆盖）。
      */
-    static void onAddView(View v) {
+    public static void onAddView(View v) {
         if (!Config.on(Config.K_BOTTOM)) {
             return;
         }
@@ -147,8 +150,7 @@ public final class BottomBar {
         return Sweeper.insideList(v, 6);
     }
 
-    // ---------------- 收掉 tab ----------------
-
+    // ================= 收掉 tab =================
     /** 收到某一行是底栏之后，逐个子项判断要不要收。 */
     private static void hideInBar(ViewGroup bar, String why) {
         List<View> victims = new ArrayList<View>();
@@ -222,7 +224,7 @@ public final class BottomBar {
     }
 
     /** 一个容器是不是底栏：直接子项 3~9 个，其中 ≥3 个的文字落在 BAR_WORDS。 */
-    static boolean isBar(ViewGroup g) {
+    public static boolean isBar(ViewGroup g) {
         int n = g.getChildCount();
         if (n < 3 || n > 9) {
             return false;
@@ -241,7 +243,7 @@ public final class BottomBar {
     }
 
     /** 兼容 1.2.0 的类名判断（Sweeper 那边还会用到）。 */
-    static boolean isBar(String cls) {
+    public static boolean isBar(String cls) {
         if (cls == null) {
             return false;
         }
@@ -254,7 +256,7 @@ public final class BottomBar {
      * resume 时的整页兜底：按文案找底栏收 tab，顺便补「设置」。
      * Sweeper 每轮清扫都会调这两个，留作最后一道保险。
      */
-    static void applyBar(View barView, View root) {
+    public static void applyBar(View barView, View root) {
         if (!Config.on(Config.K_BOTTOM)) {
             return;
         }
@@ -280,14 +282,12 @@ public final class BottomBar {
         return tv == null ? null : barOf(tv);
     }
 
-    // ---------------- 「圈子」右侧注入「设置」 ----------------
-
-    /** 已经注入过的那一行 / 那个「设置」，用来跳过整树找「圈子」。 */
-    private static WeakReference<ViewGroup> injectedRow;
+    // ================= 书架右上角：注入「设置」 =================
+    /** 已经注入过的那个「设置」，用来跳过整树找右上角的按钮位。 */
     private static WeakReference<View> injectedLabel;
 
     /** Sweeper 的整页兜底入口：找到书架 tab 行，把右上角的按钮换成「设置」。 */
-    static void injectSettingsLabel(Activity a) {
+    public static void injectSettingsLabel(Activity a) {
         if (a == null || a.isFinishing() || !Config.on(Config.K_ENTRY)) {
             return;
         }
@@ -658,174 +658,11 @@ public final class BottomBar {
         return (r * 299 + g * 587 + b * 114) / 1000;
     }
 
-    private static void injectAfterCircle(TextView circle) {
-        try {
-            if (circle == null || !Config.on(Config.K_ENTRY)) {
-                return;
-            }
-            ViewGroup row = shelfRowOf(circle);
-            if (row == null) {
-                Log.d("[设置] 「" + CIRCLE + "」的父容器不是 tab 行，跳过");
-                return;
-            }
-            if (row.findViewWithTag(TAG_SETTINGS) != null) {
-                return; // 已经注入过
-            }
-            View item = directChildOf(row, circle);
-            if (item == null) {
-                return;
-            }
-            Context ctx = circle.getContext();
-            if (ctx == null) {
-                return;
-            }
 
-            final TextView label = new TextView(ctx);
-            label.setTag(TAG_SETTINGS);
-            label.setText("设置");
-            label.setSingleLine(true);
-            copyLabelStyle(label, circle);
-            label.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    HostSettings.open(v.getContext());
-                }
-            });
 
-            final int index = Math.min(row.indexOfChild(item) + 1, row.getChildCount());
-            final LinearLayout.LayoutParams lp = copyLp(item);
-            final View anchor = item;
-            final TextView src = circle;
-            try {
-                row.addView(label, index, lp);
-            } catch (Throwable t) {
-                Log.w("[设置] 自定义 LayoutParams 插入失败，走兜底：" + t);
-                try {
-                    row.addView(label, Math.min(index, row.getChildCount()));
-                } catch (Throwable t2) {
-                    Log.e("[设置] 插入失败", t2);
-                    return;
-                }
-            }
-            // 注入发生在 setText 那一刻，此时整排还没测量，量到的宽高全是 0。
-            // 所以等两帧之后再按「圈子」的真实尺寸对齐一次（幂等，重复调没事）。
-            injectedRow = new WeakReference<ViewGroup>(row);
-            injectedLabel = new WeakReference<View>(label);
-            long[] delays = {60L, 320L};
-            for (long d : delays) {
-                row.postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        align(anchor, src, label, lp);
-                    }
-                }, d);
-            }
-            Log.i("[设置] 已在「" + CIRCLE + "」右侧注入设置（第 " + index + " 位）");
-        } catch (Throwable t) {
-            Log.e("[设置] 注入失败", t);
-        }
-    }
 
-    /**
-     * 按「圈子」的真实尺寸和它前面的间距，把注入的标签对齐成同一个 tab 的样子。
-     *
-     * 三个细节：
-     *  - 宽高抄「圈子」这个 TextView（112×66），不是抄外面那层容器（那层是 91 高，对不齐基线）；
-     *  - 间距不能用「圈子」自己的左边距——那 56px 是前一项的右边距撑出来的，「圈子」自己左边距是 0，
-     *    所以直接量「圈子左边缘 − 前一项右边缘」这个真实间隙；
-     *  - 这一排右侧只剩 161px，定宽 112 + 间距 56 会轻微溢出，按剩余空间收一下宽度，
-     *    文字居中不受影响，也不会被横向裁掉。
-     */
-    private static void align(View anchor, TextView src, View label, LinearLayout.LayoutParams lp) {
-        try {
-            if (label.getParent() == null || src == null) {
-                return;
-            }
-            int w = src.getWidth();
-            int h = src.getHeight();
-            if (w <= 0 || h <= 0) {
-                return;
-            }
-            lp.gravity = Gravity.BOTTOM;
-            int gap = 0;
-            ViewParent p = anchor.getParent();
-            if (p instanceof ViewGroup) {
-                ViewGroup row = (ViewGroup) p;
-                int i = row.indexOfChild(anchor);
-                if (i > 0) {
-                    View prev = row.getChildAt(i - 1);
-                    if (prev != null) {
-                        gap = anchor.getLeft() - prev.getRight();
-                    }
-                }
-                int maxW = row.getWidth() - anchor.getRight() - Math.max(gap, 0);
-                if (maxW > 40 && w > maxW) {
-                    w = maxW;
-                }
-            }
-            if (gap > 0) {
-                lp.leftMargin = gap;
-            }
-            lp.width = w;
-            lp.height = h;
-            label.setLayoutParams(lp);
-            label.requestLayout();
-        } catch (Throwable ignored) {
-        }
-    }
 
-    /** 抄「圈子」那个 tab 项本身的布局参数（宽高/内外边距/权重）。 */
-    private static LinearLayout.LayoutParams copyLp(View item) {
-        ViewGroup.LayoutParams src = item.getLayoutParams();
-        int w = src == null ? ViewGroup.LayoutParams.WRAP_CONTENT : src.width;
-        int h = src == null ? ViewGroup.LayoutParams.WRAP_CONTENT : src.height;
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
-        lp.gravity = Gravity.CENTER_VERTICAL;
-        if (src instanceof ViewGroup.MarginLayoutParams) {
-            ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) src;
-            lp.leftMargin = m.leftMargin;
-            lp.rightMargin = m.rightMargin;
-            lp.topMargin = m.topMargin;
-            lp.bottomMargin = m.bottomMargin;
-        }
-        if (src instanceof LinearLayout.LayoutParams) {
-            LinearLayout.LayoutParams l = (LinearLayout.LayoutParams) src;
-            lp.weight = l.weight;
-            lp.gravity = l.gravity;
-        }
-        // 权重项会被拉成等比宽，这里不要权重，按内容宽度排
-        lp.weight = 0f;
-        return lp;
-    }
-
-    /**
-     * 从「圈子」往上找书架顶部 tab 行：
-     * 容器直接子项 ≥3，且其中 ≥3 个的文字落在 SHELF_TABS 里。
-     */
-    private static ViewGroup shelfRowOf(TextView circle) {
-        ViewParent p = circle.getParent();
-        for (int depth = 0; depth < 6 && p instanceof ViewGroup; depth++) {
-            ViewGroup g = (ViewGroup) p;
-            int n = g.getChildCount();
-            if (n >= 3 && n <= 12) {
-                int hits = 0;
-                for (int i = 0; i < n; i++) {
-                    String label = labelOf(g.getChildAt(i));
-                    if (label.length() > 0 && matches(label, SHELF_TABS)) {
-                        hits++;
-                    }
-                }
-                if (hits >= 3) {
-                    return g;
-                }
-            }
-            p = g.getParent();
-        }
-        return null;
-    }
-
-    // ---------------- 小工具 ----------------
-
+    // ================= 小工具 =================
     /** 取一个节点的 tab 文案：只看 3 层以内、长度 ≤6 的文字，避免抓到正文。 */
     private static String labelOf(View v) {
         if (v == null) {
@@ -939,31 +776,5 @@ public final class BottomBar {
         return sb.toString();
     }
 
-    /** 「圈子」在 tab 行里的直接子节点（也就是那个 tab 项本身）。 */
-    private static View directChildOf(ViewGroup row, View v) {
-        View cur = v;
-        ViewParent p = v.getParent();
-        int guard = 0;
-        while (p instanceof ViewGroup && p != row && guard < 8) {
-            cur = (View) p;
-            p = cur.getParent();
-            guard++;
-        }
-        return (p == row) ? cur : null;
-    }
 
-    /** 抄「圈子」的文字样式（字号/颜色/字体/字距/内边距）。 */
-    private static void copyLabelStyle(TextView dst, TextView src) {
-        try {
-            dst.setTextSize(TypedValue.COMPLEX_UNIT_PX, src.getTextSize());
-            dst.setTextColor(src.getCurrentTextColor());
-            dst.setTypeface(src.getTypeface());
-            dst.setIncludeFontPadding(src.getIncludeFontPadding());
-            dst.setLetterSpacing(src.getLetterSpacing());
-            dst.setGravity(Gravity.CENTER);
-            dst.setPadding(src.getPaddingLeft(), src.getPaddingTop(),
-                    src.getPaddingRight(), src.getPaddingBottom());
-        } catch (Throwable ignored) {
-        }
-    }
 }

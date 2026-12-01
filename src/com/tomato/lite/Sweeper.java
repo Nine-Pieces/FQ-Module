@@ -1,4 +1,4 @@
-package com.tomato.lite;
+package com.tomato.lite.ui;
 
 import android.app.Activity;
 import android.app.Dialog;
@@ -15,6 +15,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.tomato.lite.api.Xp;
+import com.tomato.lite.api.XpHook;
+import com.tomato.lite.core.Config;
+import com.tomato.lite.core.Host;
+import com.tomato.lite.core.Log;
+import com.tomato.lite.ad.PopupGate;
+import com.tomato.lite.ui.bottom.BottomBar;
+
 
 /**
  * 界面层净化：去广告控件、去营销浮层。
@@ -28,10 +36,10 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class Sweeper {
 
-    static final Handler MAIN = new Handler(Looper.getMainLooper());
+    public static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     /** 营销 / 激励类文案（浮层、卡片、气泡上的字）。 */
-    static final String[] PROMO_WORDS = {
+    public static final String[] PROMO_WORDS = {
             "恭喜获得", "立即领取", "开心收下", "立即提现", "去提现", "做任务领",
             "看视频领", "看广告得", "打开宝箱", "新人礼包", "限时优惠", "领取红包",
             "立即开通", "开通会员", "免广告特权", "翻倍领取", "幸运大转盘",
@@ -40,13 +48,13 @@ public final class Sweeper {
     };
 
     /** 广告 / 挂件的类名特征（命中即整棵收掉）。 */
-    static final String[] AD_CLASS_WORDS = {
+    public static final String[] AD_CLASS_WORDS = {
             "pendant", "bannerad", "nativead", "feedad", "adview", "adcard",
             "adslot", "rewardvideo", "splashad", "adfloat", "onestopad", "adcontainer"
     };
 
     /** 番茄广告位类的包名前缀。 */
-    static final String AD_PKG = "com.dragon.read.ad.";
+    public static final String AD_PKG = "com.dragon.read.ad.";
 
     /** 底栏 tab 的文案，不属于营销词，不能当浮层收掉。 */
     private static final String[] TAB_TEXTS = {
@@ -66,21 +74,33 @@ public final class Sweeper {
     }
 
     /** 最近一次 resume 的 Activity（DecorView 的 Context 不一定是 Activity，靠它兜底）。 */
-    static Activity currentActivity() {
+    public static Activity currentActivity() {
         return current == null ? null : current.get();
     }
 
-    static void install(ClassLoader cl) {
+    /**
+     * 界面净化的总入口：按「从触发到兜底」的顺序装钩子。
+     * 这里就是这一层的功能目录，加新规则时对号入座即可。
+     */
+    public static void install(ClassLoader cl) {
+        // ===== 一、配置 + 生命周期：先拿到 Application，页面出现时才有的扫 =====
         hookApplication(cl);
         hookResume(cl);
+
+        // ===== 二、进树即判：新视图 / 重新显示的视图 / 文案落地 =====
+        hookAddView();
+        hookSetVisibility();
+        hookSetText();
+
+        // ===== 三、弹窗与浮层：Dialog / PopupWindow / 全局挂件 =====
         hookDialog();
         hookPopupWindow();
-        hookAddView();
         hookWindowManager(cl);
-        hookSetText();
-        hookSetVisibility();
+
+        // ===== 四、兜底巡检：切 tab 不经过上面任何一条时靠它 =====
         startCleanTick();
-        Log.i("界面净化 hook 已注册");
+
+        Log.i("界面净化 hook 已注册（8 个触发点 + 1 个兜底巡检）");
     }
 
     /**
@@ -106,8 +126,7 @@ public final class Sweeper {
         }
     }
 
-    // ---------------- 触发点 ----------------
-
+    // ================= 触发点（生命周期 / 进树 / 文案） =================
     /** 每个 Activity 真正 resume 时都会经过这里，比 hook Activity.onResume 更可靠。 */
     private static void hookResume(ClassLoader cl) {
         try {
@@ -283,7 +302,7 @@ public final class Sweeper {
     /** 这些类整个不许进视图树：宿主想插进来时当场拦下，控件等于不存在。 */
     private static final String[] DROP_CLASSES = {"mk5.m", "jx6.q"};
 
-    static boolean isDropClass(String name) {
+    public static boolean isDropClass(String name) {
         for (String d : DROP_CLASSES) {
             if (d.equals(name)) {
                 return true;
@@ -485,9 +504,8 @@ public final class Sweeper {
         }
     }
 
-    // ---------------- 整页清扫 ----------------
-
-    static void sweep(Activity a) {
+    // ================= 整页清扫（resume / 切页兜底） =================
+    public static void sweep(Activity a) {
         if (a == null) {
             return;
         }
@@ -497,29 +515,6 @@ public final class Sweeper {
         }
         lastSwept = new WeakReference<Activity>(a);
         lastSweepAt = now;
-        doSweep(a);
-    }
-
-    /** 模块 App 里改了开关：按新配置重扫当前页面，不用等下次切页。 */
-    static void onConfigChanged() {
-        MAIN.post(new Runnable() {
-            @Override
-            public void run() {
-                Activity a = current == null ? null : current.get();
-                if (a != null && !a.isFinishing()) {
-                    sweepForce(a);
-                }
-            }
-        });
-    }
-
-    /** 设置里改完开关立刻按新配置重扫（跳过去抖）。 */
-    static void sweepForce(Activity a) {
-        if (a == null) {
-            return;
-        }
-        lastSwept = new WeakReference<Activity>(a);
-        lastSweepAt = System.currentTimeMillis();
         doSweep(a);
     }
 
@@ -601,9 +596,8 @@ public final class Sweeper {
         }
     }
 
-    // ---------------- 工具 ----------------
-
-    static boolean isAdClass(String name) {
+    // ================= 规则与工具（文案判定 / 隐藏动作） =================
+    public static boolean isAdClass(String name) {
         if (name == null || name.length() == 0) {
             return false;
         }
@@ -661,7 +655,7 @@ public final class Sweeper {
             "阅读赚金币", "去赚更多", "赚金币", "看视频赚钱", "领金币", "开宝箱"
     };
 
-    static boolean isExactPromo(String s) {
+    public static boolean isExactPromo(String s) {
         for (String w : EXACT_PROMO) {
             if (w.equals(s)) {
                 return true;
@@ -678,7 +672,7 @@ public final class Sweeper {
      * 注意：这条判据很宽（书名、章节名里都可能有「金币」），
      * 所以调用方必须再排除「列表里的内容项」——见 {@link #insideList}。
      */
-    static boolean isCoinChip(String s) {
+    public static boolean isCoinChip(String s) {
         return s.length() <= 12 && s.contains("金币");
     }
 
@@ -686,7 +680,7 @@ public final class Sweeper {
      * 收掉一个小胶囊：只往上走「尺寸小、子项少」的包装层。
      * 不能被带到整条工具栏上——阅读页顶栏也才 3 个子项，误伤就把章节标题一起收没了。
      */
-    static void hideSmallPromo(View v) {
+    public static void hideSmallPromo(View v) {
         if (v == null) {
             return;
         }
@@ -706,7 +700,7 @@ public final class Sweeper {
         hide(target, "金币胶囊");
     }
 
-    static boolean looksLikeMarketing(String text) {
+    public static boolean looksLikeMarketing(String text) {
         if (text == null || text.length() == 0) {
             return false;
         }
@@ -717,7 +711,7 @@ public final class Sweeper {
         return containsAny(text, PROMO_WORDS);
     }
 
-    static boolean containsAny(String text, String[] words) {
+    public static boolean containsAny(String text, String[] words) {
         if (text == null || text.length() == 0) {
             return false;
         }
@@ -729,7 +723,7 @@ public final class Sweeper {
         return false;
     }
 
-    static boolean isTabText(String s) {
+    public static boolean isTabText(String s) {
         for (String t : TAB_TEXTS) {
             if (t.equals(s)) {
                 return true;
@@ -738,7 +732,7 @@ public final class Sweeper {
         return false;
     }
 
-    static void hide(View v, String why) {
+    public static void hide(View v, String why) {
         if (v == null) {
             return;
         }
@@ -755,7 +749,7 @@ public final class Sweeper {
      * 命中文案的节点往上找 1~3 层，把整张卡片一起收掉。
      * 约束：只在小容器里往上走，避免把整个页面收掉。
      */
-    static void hidePromoNode(View v) {
+    public static void hidePromoNode(View v) {
         if (v == null) {
             return;
         }
@@ -779,7 +773,7 @@ public final class Sweeper {
      * 列表里的是正文/卡片（比如会员页那些按钮），不是浮层，不能按文案收掉，
      * 否则会把正常页面点掉一块。
      */
-    static boolean insideList(View v) {
+    public static boolean insideList(View v) {
         return insideList(v, 8);
     }
 
@@ -788,7 +782,7 @@ public final class Sweeper {
      * 类名忽略大小写：书架列表是 NestedBookshelfRecyclerview（小写 v），区分大小写会认不出来 ——
      * 后果是带「金币」的书名被当胶囊收、每加一格书都白排一个底栏检查任务。
      */
-    static boolean insideList(View v, int maxUp) {
+    public static boolean insideList(View v, int maxUp) {
         View cur = v;
         for (int i = 0; i < maxUp && cur != null; i++) {
             String n = cur.getClass().getName().toLowerCase();
@@ -801,7 +795,7 @@ public final class Sweeper {
         return false;
     }
 
-    static String allText(View v, int depth) {
+    public static String allText(View v, int depth) {
         StringBuilder sb = new StringBuilder();
         collect(v, sb, depth);
         return sb.toString();
@@ -826,7 +820,7 @@ public final class Sweeper {
         }
     }
 
-    static void collectTextViews(View v, List<TextView> out, int depth) {
+    public static void collectTextViews(View v, List<TextView> out, int depth) {
         if (v == null || depth > 16) {
             return;
         }
@@ -842,7 +836,7 @@ public final class Sweeper {
         }
     }
 
-    static String shortName(String fqcn) {
+    public static String shortName(String fqcn) {
         int i = fqcn.lastIndexOf('.');
         return i < 0 ? fqcn : fqcn.substring(i + 1);
     }

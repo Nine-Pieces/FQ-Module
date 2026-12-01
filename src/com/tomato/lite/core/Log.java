@@ -1,4 +1,6 @@
-package com.tomato.lite;
+package com.tomato.lite.core;
+
+import com.tomato.lite.api.Xp;
 
 
 /**

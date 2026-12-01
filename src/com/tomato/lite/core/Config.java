@@ -1,4 +1,4 @@
-package com.tomato.lite;
+package com.tomato.lite.core;
 
 /**
  * 开关全部写死常开。
@@ -14,7 +14,7 @@ public final class Config {
     public static final String K_PURIFY = "purify";
     /** 底栏：只留书架 + 书城。 */
     public static final String K_BOTTOM = "bottom_bar";
-    /** 入口：书架「圈子」右侧的「设置」。 */
+    /** 入口：书架右上角的「设置」。 */
     public static final String K_ENTRY = "settings_entry";
 
     private Config() {

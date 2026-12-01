@@ -1,9 +1,15 @@
-package com.tomato.lite;
+package com.tomato.lite.ad;
 
 import android.content.Context;
 import android.view.View;
 
 import java.lang.reflect.Method;
+
+import com.tomato.lite.api.Xp;
+import com.tomato.lite.api.XpHook;
+import com.tomato.lite.core.Config;
+import com.tomato.lite.core.Host;
+import com.tomato.lite.core.Log;
 
 
 /**
@@ -18,7 +24,7 @@ import java.lang.reflect.Method;
  * —— 这正好是「把这一行渲染成 View」的工厂方法，返回 null 宿主就不渲染。
  * 这样即使番茄改方法名（它们经常改），也照样能拦住。
  */
-final class AdBlock {
+public final class AdBlock {
 
     private static final String[] READER_AD_LINES = {
             "com.dragon.read.reader.ad.naturalflow.ui.NaturalFlowDynamicLine",
@@ -34,7 +40,7 @@ final class AdBlock {
     private AdBlock() {
     }
 
-    static void install(ClassLoader cl) {
+    public static void install(ClassLoader cl) {
         int found = 0;
         int hooked = 0;
         for (String name : READER_AD_LINES) {

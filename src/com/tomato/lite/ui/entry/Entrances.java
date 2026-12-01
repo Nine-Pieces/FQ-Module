@@ -1,7 +1,15 @@
-package com.tomato.lite;
+package com.tomato.lite.ui.entry;
 
 import java.lang.reflect.Method;
 import java.util.List;
+
+import com.tomato.lite.api.Xp;
+import com.tomato.lite.api.XpHook;
+import com.tomato.lite.api.XpHookReplacement;
+import com.tomato.lite.core.Config;
+import com.tomato.lite.core.Host;
+import com.tomato.lite.core.Log;
+import com.tomato.lite.ui.Clean;
 
 
 /**
@@ -11,12 +19,12 @@ import java.util.List;
  * 这里是让宿主在创建之前就判定「不需要」，控件根本不会被 new 出来。
  * 所以每个都要先在宿主代码里找到那个「要不要」的判断点，再改它的答案。
  */
-final class Entrances {
+public final class Entrances {
 
     private Entrances() {
     }
 
-    static void install(ClassLoader cl) {
+    public static void install(ClassLoader cl) {
         listenBall(cl);
         postButton(cl);
         localBookEntry(cl);

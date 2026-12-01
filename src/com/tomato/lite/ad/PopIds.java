@@ -1,4 +1,4 @@
-package com.tomato.lite;
+package com.tomato.lite.ad;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -10,7 +10,7 @@ import java.util.Set;
  *   PopProxy 是番茄所有运营弹窗的统一入口，ID 是每个弹窗的固定身份。
  *   按 ID 拦是精确打击，不会把「退出确认」「青少年模式」「权限申请」误杀。
  */
-final class PopIds {
+public final class PopIds {
 
     /** 命中即拦截的 ID。 */
     private static final String[] BLOCK = {
@@ -62,7 +62,7 @@ final class PopIds {
     private PopIds() {
     }
 
-    static boolean blocked(String id) {
+    public static boolean blocked(String id) {
         if (id == null || id.length() == 0) {
             return false;
         }
@@ -78,7 +78,7 @@ final class PopIds {
         return false;
     }
 
-    static int size() {
+    public static int size() {
         return SET.size();
     }
 }

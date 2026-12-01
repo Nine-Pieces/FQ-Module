@@ -1,4 +1,4 @@
-package com.tomato.lite;
+package com.tomato.lite.ad;
 
 import android.app.Activity;
 import android.view.View;
@@ -9,6 +9,13 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.WeakHashMap;
+
+import com.tomato.lite.api.Xp;
+import com.tomato.lite.api.XpHook;
+import com.tomato.lite.core.Config;
+import com.tomato.lite.core.Host;
+import com.tomato.lite.core.Log;
+import com.tomato.lite.ui.Sweeper;
 
 
 /**
@@ -23,7 +30,7 @@ import java.util.WeakHashMap;
  *
  * 【开屏】SplashActivity 起来后自动点「跳过」，连点几次防止按钮延迟出现。
  */
-final class PopupGate {
+public final class PopupGate {
 
     /** 开屏「跳过」的文案。 */
     private static final String[] SKIP_WORDS = {"跳过", "跳過", "SKIP", "Skip", "skip"};
@@ -35,13 +42,12 @@ final class PopupGate {
     private PopupGate() {
     }
 
-    static void install(ClassLoader cl) {
+    public static void install(ClassLoader cl) {
         hookPopProxy(cl);
         hookSplash(cl);
     }
 
-    // ---------------- 弹窗总闸 ----------------
-
+    // ================= 弹窗总闸 =================
     private static void hookPopProxy(ClassLoader cl) {
         Class<?> proxy = Host.cls(cl, "com.dragon.read.pop.PopProxy");
         Class<?> props = Host.cls(cl, "com.dragon.read.pop.IProperties");
@@ -120,8 +126,7 @@ final class PopupGate {
         return null;
     }
 
-    // ---------------- 开屏 ----------------
-
+    // ================= 开屏 =================
     private static void hookSplash(ClassLoader cl) {
         Class<?> splash = Host.firstCls(cl,
                 "com.dragon.read.pages.splash.SplashActivity",
@@ -161,7 +166,7 @@ final class PopupGate {
     }
 
     /** 迟到的开屏（番茄换类名时由 Sweeper 兜底调用）。 */
-    static void clickSkipLater(final Activity a) {
+    public static void clickSkipLater(final Activity a) {
         scheduleSkips(a);
     }
 
@@ -196,7 +201,7 @@ final class PopupGate {
     }
 
     /** 在整棵视图树里找「跳过」并点击。 */
-    static boolean clickSkip(Activity a) {
+    public static boolean clickSkip(Activity a) {
         try {
             View root = a.getWindow() == null ? null : a.getWindow().getDecorView();
             if (root == null) {

@@ -1,4 +1,4 @@
-package com.tomato.lite;
+package com.tomato.lite.ui.shelf;
 
 import android.view.View;
 
@@ -8,6 +8,9 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Map;
 import java.util.WeakHashMap;
+
+import com.tomato.lite.core.Log;
+import com.tomato.lite.ui.Clean;
 
 /**
  * 书架列表上的触摸拦截。
@@ -26,7 +29,7 @@ import java.util.WeakHashMap;
  * 模块里没有 androidx 依赖，宿主也不一定保留原始类名，
  * 所以从 addOnItemTouchListener 的参数类型上把接口取出来，用动态代理实现。
  */
-final class ShelfTouch {
+public final class ShelfTouch {
 
     private static final Map<View, Boolean> ATTACHED = new WeakHashMap<View, Boolean>();
 
@@ -34,7 +37,7 @@ final class ShelfTouch {
     }
 
     /** 给一个列表挂上拦截（重复调用只会挂一次）。 */
-    static void attach(View list) {
+    public static void attach(View list) {
         if (list == null) {
             return;
         }

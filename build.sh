@@ -10,7 +10,7 @@ AJ="$(cygpath -w "$TOOLS/android-35/android.jar")"
 XP="$(cygpath -w "$TOOLS/api-102.jar")"
 # 产物版本号：改版本时只需改这一行（清单里的 versionName 要同步）。
 # 临时验证可用环境变量覆盖：VER=1.7.0-dev APK=out/FanqieLite-dev.apk bash build.sh
-VER="${VER:-1.7.0}"
+VER="${VER:-1.7.1}"
 APK="${APK:-out/FanqieLite-$VER.apk}"
 
 export JAVA_HOME="$(cygpath -w "$TOOLS/jdk-17.0.2")"

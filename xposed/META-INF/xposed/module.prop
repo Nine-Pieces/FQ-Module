@@ -1,3 +1,7 @@
+name=番茄净化
+version=1.7.1
+versionCode=87
+description=去掉广告、弹窗和多余入口，只留书架与书城。
 minApiVersion=102
 targetApiVersion=102
 staticScope=true

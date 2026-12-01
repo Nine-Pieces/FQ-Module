@@ -1,4 +1,4 @@
-package com.tomato.lite;
+package com.tomato.lite.api;
 
 /**
  * 整体替换原方法（老 API 的 XC_MethodReplacement）：原方法根本不会执行，

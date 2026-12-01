@@ -1,4 +1,4 @@
-package com.tomato.lite;
+package com.tomato.lite.core;
 
 import android.app.Activity;
 import android.content.Context;
@@ -10,8 +10,8 @@ import android.content.pm.PackageManager;
 /**
  * 打开番茄**原生**的设置页。
  *
- * 因为「我的」tab 被隐藏了，进原生设置的正门就断了，所以书架「圈子」右侧的「设置」
- * 直接指向宿主的设置页；模块自己的设置再从宿主设置页顶部那条入口进。
+ * 因为「我的」tab 被隐藏了，进原生设置的正门就断了，所以书架右上角那个「设置」
+ * 直接指向宿主的设置页。
  *
  * 版本适配：先按已知类名找，找不到就扫宿主自己的 Activity 清单里带 settings 的那个，
  * 番茄改类名也不会失效。

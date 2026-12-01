@@ -1,4 +1,4 @@
-package com.tomato.lite;
+package com.tomato.lite.ui;
 
 import android.app.Activity;
 import android.content.Context;
@@ -20,6 +20,12 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.WeakHashMap;
+
+import com.tomato.lite.api.Xp;
+import com.tomato.lite.core.Log;
+import com.tomato.lite.ui.bottom.BottomBar;
+import com.tomato.lite.ui.entry.Entrances;
+import com.tomato.lite.ui.shelf.ShelfTouch;
 
 
 /**
@@ -128,9 +134,8 @@ public final class Clean {
     private Clean() {
     }
 
-    // ---------------- 入口 ----------------
-
-    static void process(View root) {
+    // ================= 入口 =================
+    public static void process(View root) {
         if (root == null) {
             return;
         }
@@ -143,71 +148,7 @@ public final class Clean {
         }
     }
 
-    /**
-     * 书城顶栏的「摆位」：回一次书城就校准一次。
-     *
-     * 搜索行删掉之后这条路径不会再被 scan 命中（文案没了），但书架页的基准是
-     * 后来才量到的，所以切回来时得再对一次；已经对过的量出来是 0，等于空跑。
-     */
-    private static void tuneMallHead(View root) {
-        View box = byId(root, "c_w");
-        View head = byId(root, "ij");
-        View channel = byId(root, "h5");
-        View inner = byId(root, "iox");
-        if (box == null || channel == null || head == null || inner == null) {
-            return;
-        }
-        final View page = head.getParent() instanceof View ? (View) head.getParent() : head;
-        alignChannelToShelf(head, channel);
-        int headH = targetHeadHeight(channel);
-        boolean sized = false;
-        if (headH > 0 && head.getHeight() != headH) {
-            setHeight(box, headH);
-            setHeight(head, headH);
-            box.requestLayout();
-            head.requestLayout();
-            sized = true;
-        }
-        // 这个页面之前上提过：宿主可能把层的高度改回去了（切 tab / 回书城都会），
-        // 按记住的上提量补一遍，位移和加高都是绝对值，重复执行没有副作用。
-        View outer = null;
-        int kuId = idOf(page, "ku_");
-        if (kuId != 0) {
-            outer = page.findViewById(kuId);
-        }
-        if (outer == null && inner.getParent() instanceof View) {
-            outer = (View) inner.getParent();
-        }
-        Integer lift = outer == null ? null : LIFT.get(outer);
-        if (lift != null) {
-            if (Math.abs(outer.getTranslationY() + lift) > 1) {
-                outer.setTranslationY(-lift);
-            }
-            growChain(inner, outer, lift);
-            return;
-        }
-        // 没动浮层高度、内容也已经贴着浮层底：什么都没发生，直接收工（这条路径调用很频繁）。
-        int[] cp = new int[2];
-        inner.getLocationOnScreen(cp);
-        int[] hp = new int[2];
-        head.getLocationOnScreen(hp);
-        if (!sized && cp[1] <= hp[1] + head.getHeight()) {
-            return;
-        }
-        final View fHead = head;
-        final View fInner = inner;
-        final View fPage = page;
-        final View fBox = box;
-        final View fChannel = channel;
-        head.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                int[] c = new int[2];
-                fInner.getLocationOnScreen(c);
-                liftContent(fHead, fInner, fPage, c[1], 0);
-            }
-        }, 160);
-    }
+    // ================= 书架：列表对齐 + 标签裁剪 =================
 
     /**
      * 书架顶部的 tab 行：只留「书架」「历史」。
@@ -429,6 +370,8 @@ public final class Clean {
         return null;
     }
 
+    // ================= 早收：进树即判（赶在第一帧之前） =================
+
     /**
      * addView 里不要直接扫整棵子树：页面构建时 addView 一秒能来几百次，
      * 每次都扫一遍会很卡。
@@ -438,7 +381,7 @@ public final class Clean {
      * 新增的这块要是就是个「小容器 + 文案对得上」的横条，当场收掉（此刻还没测量，
      * 第一帧就不存在）；认不出才退回 preDraw / 定时扫描。
      */
-    static void onAdd(View any) {
+    public static void onAdd(View any) {
         if (any == null) {
             return;
         }
@@ -659,7 +602,7 @@ public final class Clean {
         }
     }
 
-    static boolean isGoned(View v) {
+    public static boolean isGoned(View v) {
         if (v == null) {
             return false;
         }
@@ -669,6 +612,8 @@ public final class Clean {
     }
 
     /** 一眼就能认出来的横条：不需要宽高，只看这块容器里有哪几个短文案。 */
+    // ================= 书架：横带 / 推广块 =================
+
     private static void hideEarly(View v) {
         if (!(v instanceof ViewGroup)) {
             return;
@@ -951,6 +896,8 @@ public final class Clean {
         }
     }
 
+    // ================= 预绘制与兜底扫描 =================
+
     private static void installPreDraw() {
         View root = null;
         Activity a = Sweeper.currentActivity();
@@ -986,7 +933,7 @@ public final class Clean {
     }
 
     /** 兜底：万一 preDraw 的监听被宿主丢掉（换 DecorView、被 removeObserver），还能靠这个扫。 */
-    static void schedule(final View any) {
+    public static void schedule(final View any) {
         if (any == null || pending) {
             return;
         }
@@ -1047,8 +994,75 @@ public final class Clean {
         }
     }
 
-    // ---------------- 书城顶部：删掉搜索行 ----------------
+    // ================= 书城顶部：顶栏摆位 =================
 
+    /**
+     * 书城顶栏的「摆位」：回一次书城就校准一次。
+     *
+     * 搜索行删掉之后这条路径不会再被 scan 命中（文案没了），但书架页的基准是
+     * 后来才量到的，所以切回来时得再对一次；已经对过的量出来是 0，等于空跑。
+     */
+    private static void tuneMallHead(View root) {
+        View box = byId(root, "c_w");
+        View head = byId(root, "ij");
+        View channel = byId(root, "h5");
+        View inner = byId(root, "iox");
+        if (box == null || channel == null || head == null || inner == null) {
+            return;
+        }
+        final View page = head.getParent() instanceof View ? (View) head.getParent() : head;
+        alignChannelToShelf(head, channel);
+        int headH = targetHeadHeight(channel);
+        boolean sized = false;
+        if (headH > 0 && head.getHeight() != headH) {
+            setHeight(box, headH);
+            setHeight(head, headH);
+            box.requestLayout();
+            head.requestLayout();
+            sized = true;
+        }
+        // 这个页面之前上提过：宿主可能把层的高度改回去了（切 tab / 回书城都会），
+        // 按记住的上提量补一遍，位移和加高都是绝对值，重复执行没有副作用。
+        View outer = null;
+        int kuId = idOf(page, "ku_");
+        if (kuId != 0) {
+            outer = page.findViewById(kuId);
+        }
+        if (outer == null && inner.getParent() instanceof View) {
+            outer = (View) inner.getParent();
+        }
+        Integer lift = outer == null ? null : LIFT.get(outer);
+        if (lift != null) {
+            if (Math.abs(outer.getTranslationY() + lift) > 1) {
+                outer.setTranslationY(-lift);
+            }
+            growChain(inner, outer, lift);
+            return;
+        }
+        // 没动浮层高度、内容也已经贴着浮层底：什么都没发生，直接收工（这条路径调用很频繁）。
+        int[] cp = new int[2];
+        inner.getLocationOnScreen(cp);
+        int[] hp = new int[2];
+        head.getLocationOnScreen(hp);
+        if (!sized && cp[1] <= hp[1] + head.getHeight()) {
+            return;
+        }
+        final View fHead = head;
+        final View fInner = inner;
+        final View fPage = page;
+        final View fBox = box;
+        final View fChannel = channel;
+        head.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                int[] c = new int[2];
+                fInner.getLocationOnScreen(c);
+                liftContent(fHead, fInner, fPage, c[1], 0);
+            }
+        }, 160);
+    }
+
+    // ================= 书城顶部：删掉搜索行 =================
     /** 压过顶部的页根，同一棵树只动一次。 */
     // （书城顶部不再用「处理过」标记，见 squeezeMallHead 里的说明）
 
@@ -1075,7 +1089,7 @@ public final class Clean {
      * 从文案落地到真正删掉之间会绘制一两帧，肉眼就是闪。这里在 setText 回调里
      * 先把对应的 View 设 INVISIBLE —— 只藏不删、不改变布局，后续的真删照常进行。
      */
-    static void hideShortTextEarly(TextView tv, String s) {
+    public static void hideShortTextEarly(TextView tv, String s) {
         if (tv == null || s == null) {
             return;
         }
@@ -1441,7 +1455,7 @@ public final class Clean {
     }
 
     /** 打开番茄自己的搜索页（等价于点原来那行搜索框）。 */
-    static void openSearch(Context ctx) {
+    public static void openSearch(Context ctx) {
         try {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("dragon1967://search"));
             i.setPackage("com.dragon.read");
@@ -1505,17 +1519,16 @@ public final class Clean {
         return false;
     }
 
-    // ---------------- 书城顶部：对齐书架页 + 内容上提 ----------------
-
+    // ================= 书城顶部：对齐书架页 + 内容上提 =================
     /**
      * 书架页实测的基准（由 BottomBar 在书架页写入）：书架标签左上角、历史标签右边缘、tab 行高度。
      * 书城的「推荐 / 小说」直接照这几条摆，保证两个页面顶栏是同一个位置。
      * -1 表示还没去过书架页，用 dp / 旧实测值兜底。
      */
-    static int SHELF_TAB_LEFT = -1;
-    static int SHELF_TAB_TOP = -1;
-    static int SHELF_TAB_RIGHT = -1;
-    static int SHELF_ROW_H = -1;
+    public static int SHELF_TAB_LEFT = -1;
+    public static int SHELF_TAB_TOP = -1;
+    public static int SHELF_TAB_RIGHT = -1;
+    public static int SHELF_ROW_H = -1;
 
     private static TextView tabTitle(View channel) {
         if (channel == null) {
@@ -1883,8 +1896,7 @@ public final class Clean {
         }
     }
 
-    // ---------------- 书城顶部频道行 ----------------
-
+    // ================= 书城顶部频道行 =================
     private static boolean isChannelRow(ViewGroup g) {
         int n = g.getChildCount();
         if (n < 3 || n > 14) {
@@ -2127,8 +2139,7 @@ public final class Clean {
     }
 
 
-    // ---------------- 文字规则 ----------------
-
+    // ================= 文字规则 =================
     private static void ruleText(TextView tv, String t) {
         // 阅读页底部那条：发讨论 / 圈子（书架 tab 上也有个「圈子」，靠 inReader 区分开）
         if (inReader(tv)) {
@@ -2476,8 +2487,7 @@ public final class Clean {
         }
     }
 
-    // ---------------- 收起 / 还原 ----------------
-
+    // ================= 收起 / 还原 =================
     private static final class Slot {
         final WeakReference<View> ref;
         final String name;
@@ -2613,7 +2623,7 @@ public final class Clean {
      * 这次按下是不是落在我们收起的那些格子上。
      * 判据和宿主一致：用它自己那圈边界算，所以不管宿主怎么找项都躲不开。
      */
-    static boolean blocksTouch(MotionEvent e) {
+    public static boolean blocksTouch(MotionEvent e) {
         float x = e.getRawX();
         float y = e.getRawY();
         int[] loc = new int[2];
@@ -2682,8 +2692,7 @@ public final class Clean {
         return false;
     }
 
-    // ---------------- 小工具 ----------------
-
+    // ================= 小工具 =================
     private static String label(TextView tv) {
         CharSequence cs = tv.getText();
         return cs == null ? "" : cs.toString().trim();

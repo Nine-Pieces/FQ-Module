@@ -1,4 +1,4 @@
-package com.tomato.lite;
+package com.tomato.lite.api;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -9,6 +9,9 @@ import java.util.List;
 
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
+
+import com.tomato.lite.core.Host;
+import com.tomato.lite.core.Log;
 
 /**
  * libxposed API 102 的薄适配层。
@@ -21,17 +24,16 @@ import io.github.libxposed.api.XposedModule;
  *   before → 改参数 / setResult 短路 → proceed() → after → 按 after 的结论返回。
  * 老 API 的语义细节（setResult 后不再执行原方法、after 里能改返回值）都按原样保留。
  */
-final class Xp {
+public final class Xp {
 
     /** 每个进程注入时由 MainHook 写入；hook / log 都要靠它。 */
-    static XposedModule MOD;
+    public static XposedModule MOD;
 
     private Xp() {
     }
 
-    // ---------------- 日志 ----------------
-
-    static void log(String msg) {
+    // ================= 日志 =================
+    public static void log(String msg) {
         XposedModule m = MOD;
         if (m == null) {
             return;
@@ -50,9 +52,8 @@ final class Xp {
         return m;
     }
 
-    // ---------------- 反射工具 ----------------
-
-    static Class<?> findClassIfExists(String name, ClassLoader cl) {
+    // ================= 反射工具 =================
+    public static Class<?> findClassIfExists(String name, ClassLoader cl) {
         try {
             return Class.forName(name, false, cl);
         } catch (Throwable t) {
@@ -61,7 +62,7 @@ final class Xp {
     }
 
     /** 调对象上的方法：按名字 + 参数个数 + 可赋值匹配，找不到就抛。 */
-    static Object callMethod(Object obj, String name, Object... args) {
+    public static Object callMethod(Object obj, String name, Object... args) {
         if (obj == null) {
             return null;
         }
@@ -81,7 +82,7 @@ final class Xp {
     }
 
     /** 读对象字段（含父类私有字段），读不到返回 null。 */
-    static Object getObjectField(Object obj, String name) {
+    public static Object getObjectField(Object obj, String name) {
         if (obj == null) {
             return null;
         }
@@ -100,16 +101,15 @@ final class Xp {
     }
 
     /** 调「没被 hook 的原方法」，也就是老 API 的 XposedBridge.invokeOriginalMethod。 */
-    static Object invokeOriginalMethod(Method m, Object thisObject, Object[] args) throws Throwable {
+    public static Object invokeOriginalMethod(Method m, Object thisObject, Object[] args) throws Throwable {
         return require().getInvoker(m)
                 .setType(XposedInterface.Invoker.Type.ORIGIN)
                 .invoke(thisObject, args == null ? new Object[0] : args);
     }
 
-    // ---------------- 挂 hook ----------------
-
+    // ================= 挂 hook =================
     /** 挂单个方法。 */
-    static void hookMethod(Method m, XpHook hook) {
+    public static void hookMethod(Method m, XpHook hook) {
         if (m == null) {
             throw new IllegalArgumentException("method == null");
         }
@@ -120,7 +120,7 @@ final class Xp {
      * 把某名字的**全部重载**都挂上（含父类里的同名方法），对应老 API 的 hookAllMethods。
      * 一个都没找到时安静返回——调用方（Host）本来就会先数一遍再挂。
      */
-    static void hookAllMethods(Class<?> c, String name, XpHook hook) {
+    public static void hookAllMethods(Class<?> c, String name, XpHook hook) {
         if (c == null) {
             throw new IllegalArgumentException("class == null");
         }
@@ -147,7 +147,7 @@ final class Xp {
      * 老 API 的 XposedHelpers.findAndHookMethod：
      * 前几个是参数类型，最后一个是回调。
      */
-    static void findAndHookMethod(String className, ClassLoader cl, String methodName,
+    public static void findAndHookMethod(String className, ClassLoader cl, String methodName,
                                   Object... typesAndHook) throws Throwable {
         Class<?> c = findClassIfExists(className, cl);
         if (c == null) {
@@ -169,8 +169,7 @@ final class Xp {
         hookMethod(m, hook);
     }
 
-    // ---------------- 内部实现 ----------------
-
+    // ================= 内部实现 =================
     private static Method findExact(Class<?> c, String name, Class<?>[] types) {
         for (Class<?> k = c; k != null; k = k.getSuperclass()) {
             try {
