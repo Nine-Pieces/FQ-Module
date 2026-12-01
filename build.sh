@@ -8,9 +8,13 @@ JAVA="$TOOLS/jdk-17.0.2/bin"
 BT="$TOOLS/build-tools"
 AJ="$(cygpath -w "$TOOLS/android-35/android.jar")"
 XP="$(cygpath -w "$TOOLS/api-102.jar")"
-# 产物版本号：改版本时只需改这一行（清单里的 versionName 要同步）。
-# 临时验证可用环境变量覆盖：VER=1.7.0-dev APK=out/FanqieLite-dev.apk bash build.sh
-VER="${VER:-1.7.1}"
+# 版本号只认 AndroidManifest.xml（versionName / versionCode），模块元数据也跟着它走，
+# 避免「清单 1.7.2、module.prop 还写着 1.7.1」这种不同步。
+# 临时验证可用环境变量覆盖：VER=1.7.2-dev APK=out/FanqieLite-dev.apk bash build.sh
+MANI_VER="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml | head -1)"
+MANI_CODE="$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' AndroidManifest.xml | head -1)"
+VER="${VER:-$MANI_VER}"
+VCODE="${VCODE:-$MANI_CODE}"
 APK="${APK:-out/FanqieLite-$VER.apk}"
 
 export JAVA_HOME="$(cygpath -w "$TOOLS/jdk-17.0.2")"
@@ -56,8 +60,8 @@ echo "[4/6] d8"
 ( cd build/classes && "$BT/d8.bat" --lib "$AJ" --min-api 24 --output ../dex $(cat ../classes.txt) )
 
 echo "[5/6] package"
-python - <<'PY'
-import zipfile, shutil
+VER="$VER" VCODE="$VCODE" python - <<'PY'
+import zipfile, shutil, re, os
 src = "build/base.apk"
 dst = "build/unsigned.apk"
 shutil.copyfile(src, dst)
@@ -66,7 +70,14 @@ with zipfile.ZipFile(dst, "a", zipfile.ZIP_DEFLATED) as z:
     # libxposed 模块的元数据：入口类、作用域、API 版本。
     # 老的 assets/xposed_init 只给旧 API 用，这里不再打包。
     for name in ("module.prop", "java_init.list", "scope.list"):
-        z.write("xposed/META-INF/xposed/" + name, "META-INF/xposed/" + name)
+        data = open("xposed/META-INF/xposed/" + name, "rb").read()
+        if name == "module.prop":
+            # 版本两行以打包参数为准，源文件里写的是上次发版的值，容易忘改。
+            txt = data.decode("utf-8")
+            txt = re.sub(r"(?m)^version=.*$", "version=" + os.environ.get("VER", "0"), txt)
+            txt = re.sub(r"(?m)^versionCode=.*$", "versionCode=" + os.environ.get("VCODE", "0"), txt)
+            data = txt.encode("utf-8")
+        z.writestr("META-INF/xposed/" + name, data)
 print("entries:", len(zipfile.ZipFile(dst).namelist()))
 PY
 

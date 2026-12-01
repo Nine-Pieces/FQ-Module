@@ -83,7 +83,10 @@ public final class Entrances {
             Xp.hookMethod(target, new XpHookReplacement() {
                 @Override
                 protected Object replaceHookedMethod(XpHook.MethodHookParam param) throws Throwable {
-                    if (!Config.on(Config.K_PURIFY)) {
+                    // 参数对不上就原样交回去：这个方法的返回值是「书架格子的数据列表」，
+                    // 交错了宿主拿到的就不是 List，书架直接空掉。
+                    if (!Config.on(Config.K_PURIFY) || param.args == null
+                            || param.args.length < 1 || !(param.args[0] instanceof List)) {
                         return Xp.invokeOriginalMethod(target, param.thisObject, param.args);
                     }
                     return param.args[0];

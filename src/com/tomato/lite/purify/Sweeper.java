@@ -111,7 +111,7 @@ public final class Sweeper {
                     "callActivityOnResume", Activity.class, new XpHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
-                            if (param.args.length < 1 || !(param.args[0] instanceof Activity)) {
+                            if (param.args == null || param.args.length < 1 || !(param.args[0] instanceof Activity)) {
                                 return;
                             }
                             final Activity a = (Activity) param.args[0];
@@ -122,34 +122,11 @@ public final class Sweeper {
                                     && a.getClass().getName().toLowerCase().contains("splash")) {
                                 PopupGate.clickSkipLater(a);
                             }
-                            final WeakReference<Activity> wr = new WeakReference<Activity>(a);
-                            MAIN.postDelayed(new Runnable() {
-                                @Override
-                                public void run() {
-                                    Activity act = wr.get();
-                                    if (act != null) {
-                                        sweep(act);
-                                    }
-                                }
-                            }, 260L);
-                            MAIN.postDelayed(new Runnable() {
-                                @Override
-                                public void run() {
-                                    Activity act = wr.get();
-                                    if (act != null) {
-                                        sweep(act);
-                                    }
-                                }
-                            }, 1100L);
-                            MAIN.postDelayed(new Runnable() {
-                                @Override
-                                public void run() {
-                                    Activity act = wr.get();
-                                    if (act != null) {
-                                        sweep(act);
-                                    }
-                                }
-                            }, 2400L);
+                            // 页面出现之后分三拍扫：布局落定 / 数据回来 / 懒加载补位。
+                            // 三次都调用 sweep，同一页面 800ms 内只真扫一遍，重复的自动跳过。
+                            sweepLater(a, 260L);
+                            sweepLater(a, 1100L);
+                            sweepLater(a, 2400L);
                         }
                     });
             Host.ok("Activity 切换触发清扫");
@@ -466,6 +443,20 @@ public final class Sweeper {
         } catch (Throwable t) {
             Host.miss("TextView#setText");
         }
+    }
+
+    /** 过一会儿再扫这个 Activity；只拿弱引用，页面销毁了自动跳过。 */
+    private static void sweepLater(final Activity a, long delayMs) {
+        final WeakReference<Activity> wr = new WeakReference<Activity>(a);
+        MAIN.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                Activity act = wr.get();
+                if (act != null) {
+                    sweep(act);
+                }
+            }
+        }, delayMs);
     }
 
     private static void sweep(Activity a) {

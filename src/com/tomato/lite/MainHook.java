@@ -48,7 +48,7 @@ import com.tomato.lite.ui.entry.Entrances;
 public class MainHook extends XposedModule {
 
     public static final String HOST = "com.dragon.read";
-    public static final String VERSION = "1.7.1";
+    public static final String VERSION = "1.7.2";
 
     /** 模块被框架加载进某个进程时先调用一次，比包加载更早。 */
     @Override

@@ -408,7 +408,7 @@ public final class Hide {
         try {
             if (v.getVisibility() != View.GONE) {
                 v.setVisibility(View.GONE);
-                Log.i("[净化] 已收起" + why);
+                Log.d("[净化] 收起：" + why + "（" + shortName(v.getClass().getName()) + "）");
             }
         } catch (Throwable ignored) {
         }

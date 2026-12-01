@@ -370,10 +370,11 @@ public final class MallHead {
         try {
             // 1) 浮层顶部的内边距去掉（书架那条 tab 行是贴着状态栏底下开始的）
             if (head != null && head.getPaddingTop() > 0) {
+                int padTop = head.getPaddingTop();
                 head.setPadding(head.getPaddingLeft(), 0, head.getPaddingRight(),
                         head.getPaddingBottom());
                 head.requestLayout();
-                Log.i("[书城] 浮层顶部内边距 " + head.getPaddingTop() + " -> 0");
+                Log.i("[书城] 浮层顶部内边距 " + padTop + " -> 0");
             }
             // 2) 找到标签所在的那条 SlidingTabLayout，把它里面的行高改回 26dp
             View strip = null;
