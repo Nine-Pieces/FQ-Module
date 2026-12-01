@@ -383,7 +383,7 @@ public final class Sweeper {
                     if (v.getVisibility() == View.GONE) {
                         return;
                     }
-                    if (!Clean.isGoned(v)) {
+                    if (!Hide.isGoned(v)) {
                         return;
                     }
                     inVisibility = true;

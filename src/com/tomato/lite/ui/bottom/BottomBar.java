@@ -24,7 +24,7 @@ import com.tomato.lite.core.Config;
 import com.tomato.lite.core.Host;
 import com.tomato.lite.core.HostSettings;
 import com.tomato.lite.core.Log;
-import com.tomato.lite.ui.Clean;
+import com.tomato.lite.ui.mall.MallHead;
 import com.tomato.lite.ui.Sweeper;
 
 
@@ -151,6 +151,7 @@ public final class BottomBar {
     }
 
     // ================= 收掉 tab =================
+
     /** 收到某一行是底栏之后，逐个子项判断要不要收。 */
     private static void hideInBar(ViewGroup bar, String why) {
         List<View> victims = new ArrayList<View>();
@@ -283,6 +284,7 @@ public final class BottomBar {
     }
 
     // ================= 书架右上角：注入「设置」 =================
+
     /** 已经注入过的那个「设置」，用来跳过整树找右上角的按钮位。 */
     private static WeakReference<View> injectedLabel;
 
@@ -390,12 +392,12 @@ public final class BottomBar {
                 cur = (View) vp;
                 if (cur.getWidth() >= sw && cur.getHeight() > 0
                         && cur.getHeight() < root.getHeight() / 3) {
-                    Clean.SHELF_ROW_H = cur.getHeight();
+                    MallHead.SHELF_ROW_H = cur.getHeight();
                     break;
                 }
             }
-            Clean.SHELF_TAB_LEFT = p[0];
-            Clean.SHELF_TAB_TOP = p[1];
+            MallHead.SHELF_TAB_LEFT = p[0];
+            MallHead.SHELF_TAB_TOP = p[1];
             // 「历史」是右锚定的那个标签：量它右边给书城「小说」当右锚目标。
             // 这样换分辨率 / 密度时不用再改 350 这个写死的实测值。
             TextView hist = findText(tabs, "历史", 0);
@@ -403,11 +405,11 @@ public final class BottomBar {
                 int[] hr = new int[2];
                 hist.getLocationOnScreen(hr);
                 if (hr[0] > 0) {
-                    Clean.SHELF_TAB_RIGHT = hr[0] + hist.getWidth();
+                    MallHead.SHELF_TAB_RIGHT = hr[0] + hist.getWidth();
                 }
             }
             Log.i("[书架] 顶栏基准：标签 " + p[0] + "," + p[1]
-                    + "，历史右边 " + Clean.SHELF_TAB_RIGHT + "，行高 " + Clean.SHELF_ROW_H);
+                    + "，历史右边 " + MallHead.SHELF_TAB_RIGHT + "，行高 " + MallHead.SHELF_ROW_H);
         } catch (Throwable ignored) {
         }
     }
@@ -658,11 +660,8 @@ public final class BottomBar {
         return (r * 299 + g * 587 + b * 114) / 1000;
     }
 
-
-
-
-
     // ================= 小工具 =================
+
     /** 取一个节点的 tab 文案：只看 3 层以内、长度 ≤6 的文字，避免抓到正文。 */
     private static String labelOf(View v) {
         if (v == null) {

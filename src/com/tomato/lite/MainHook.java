@@ -22,9 +22,20 @@ import com.tomato.lite.ui.entry.Entrances;
  * <p>onPackageLoaded 里就是整个模块的「功能地图」，按用户能感知的功能分四块：
  * <pre>
  *   一、广告与弹窗   AdBlock（广告位不渲染） + PopupGate（弹窗 / 开屏）
- *   二、界面净化     Sweeper（书城顶部、书架、浮层） + Clean（各页面规则）
+ *   二、界面净化     Sweeper（触发与巡检） → Clean（机制） → mall / shelf / rule（各页规则）
  *   三、底部导航栏   BottomBar（只留书架 / 书城，右上角补设置）
  *   四、入口与手势   Entrances（去掉多余入口） + ShelfTouch（隐形格断点击）
+ * </pre>
+ *
+ * <p>界面净化那一层的分工（都在 ui 包下）：
+ * <pre>
+ *   Sweeper      什么时候扫：生命周期 / 进树 / 文案落地 / 兜底轮询
+ *   Clean        扫到之后怎么办：先手隐藏、进树即判、预绘制、整页扫描
+ *   Kit          视图小工具：找 id、取文字、量位置、改高度
+ *   Hide         收起与记账：GONE、高度归零、列表复用还原、触摸拦截
+ *   mall/MallHead   书城顶部：删搜索行、顶栏摆位、内容上提、频道裁剪
+ *   shelf/ShelfClean 书架：列表对齐、标签裁剪、横带与推广格
+ *   rule/TextRules   文案规则：哪段文字属于哪一页、该不该收
  * </pre>
  *
  * <p>每个功能单独 try：某一项在某版本适配不上，只影响它自己，不会把整个模块带崩。

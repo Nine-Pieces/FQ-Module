@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 import com.tomato.lite.core.Log;
-import com.tomato.lite.ui.Clean;
+import com.tomato.lite.ui.Hide;
 
 /**
  * 书架列表上的触摸拦截。
@@ -98,7 +98,7 @@ public final class ShelfTouch {
                     // MOVE 不判——否则列表正滑着、手指扫过这一格，会把滑动拦腰掐断。
                     if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
                         try {
-                            if (Clean.blocksTouch(e)) {
+                            if (Hide.blocksTouch(e)) {
                                 return Boolean.TRUE;
                             }
                         } catch (Throwable ignored) {
