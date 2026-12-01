@@ -3,9 +3,6 @@ package com.tomato.lite;
 import java.lang.reflect.Method;
 import java.util.List;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XC_MethodReplacement;
-import de.robv.android.xposed.XposedBridge;
 
 /**
  * 几个「宿主自己决定要不要创建」的入口，从源头掐。
@@ -75,11 +72,11 @@ final class Entrances {
         }
         final Method target = hit;
         try {
-            XposedBridge.hookMethod(target, new XC_MethodReplacement() {
+            Xp.hookMethod(target, new XpHookReplacement() {
                 @Override
-                protected Object replaceHookedMethod(XC_MethodHook.MethodHookParam param) throws Throwable {
+                protected Object replaceHookedMethod(XpHook.MethodHookParam param) throws Throwable {
                     if (!Config.on(Config.K_PURIFY)) {
-                        return XposedBridge.invokeOriginalMethod(target, param.thisObject, param.args);
+                        return Xp.invokeOriginalMethod(target, param.thisObject, param.args);
                     }
                     return param.args[0];
                 }

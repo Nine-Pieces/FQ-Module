@@ -19,9 +19,6 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 底栏：只留「书架」「书城」，并在书架顶部「圈子」右侧补一个「设置」。
@@ -426,7 +423,7 @@ public final class BottomBar {
             }
             // 裁过页之后标签只剩两个，也可以从 tab 自己的标题表认出来
             try {
-                Object o = XposedHelpers.getObjectField(v, "f331102x1");
+                Object o = Xp.getObjectField(v, "f331102x1");
                 if (o instanceof List) {
                     for (Object e : (List<?>) o) {
                         if (e instanceof CharSequence && "书架".contentEquals((CharSequence) e)) {

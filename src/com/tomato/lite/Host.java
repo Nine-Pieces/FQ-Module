@@ -3,9 +3,6 @@ package com.tomato.lite;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 宿主适配层：所有「找类 / 挂方法」都从这里走。
@@ -51,7 +48,7 @@ final class Host {
 
     static Class<?> cls(ClassLoader cl, String name) {
         try {
-            return XposedHelpers.findClassIfExists(name, cl);
+            return Xp.findClassIfExists(name, cl);
         } catch (Throwable t) {
             return null;
         }
@@ -102,7 +99,7 @@ final class Host {
             return false;
         }
         try {
-            XposedBridge.hookAllMethods(c, method, new XC_MethodHook() {
+            Xp.hookAllMethods(c, method, new XpHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (!Config.on(featureKey)) {
@@ -132,7 +129,7 @@ final class Host {
             return false;
         }
         try {
-            XposedBridge.hookAllMethods(c, method, new XC_MethodHook() {
+            Xp.hookAllMethods(c, method, new XpHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (!Config.on(featureKey)) {

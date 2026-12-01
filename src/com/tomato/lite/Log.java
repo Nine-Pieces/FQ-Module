@@ -1,6 +1,5 @@
 package com.tomato.lite;
 
-import de.robv.android.xposed.XposedBridge;
 
 /**
  * 日志分两级：
@@ -40,7 +39,7 @@ public final class Log {
 
     private static void out(String body) {
         try {
-            XposedBridge.log(TAG + ": " + body);
+            Xp.log(TAG + ": " + body);
         } catch (Throwable ignored) {
         }
         try {

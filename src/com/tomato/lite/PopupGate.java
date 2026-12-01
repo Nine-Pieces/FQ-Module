@@ -10,9 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.WeakHashMap;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 弹窗总闸 + 开屏广告。
@@ -79,7 +76,7 @@ final class PopupGate {
 
     private static boolean hookOne(Method m, final int argIndex) {
         try {
-            XposedBridge.hookMethod(m, new XC_MethodHook() {
+            Xp.hookMethod(m, new XpHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (!Config.on(Config.K_PURIFY)) {
@@ -113,7 +110,7 @@ final class PopupGate {
         String[] names = {"getID", "getId"};
         for (String n : names) {
             try {
-                Object r = XposedHelpers.callMethod(p, n);
+                Object r = Xp.callMethod(p, n);
                 if (r instanceof String) {
                     return (String) r;
                 }
@@ -139,7 +136,7 @@ final class PopupGate {
                 continue;
             }
             try {
-                XposedBridge.hookAllMethods(splash, m, new XC_MethodHook() {
+                Xp.hookAllMethods(splash, m, new XpHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         if (!Config.on(Config.K_PURIFY)) {

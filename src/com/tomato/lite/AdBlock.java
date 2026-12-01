@@ -5,8 +5,6 @@ import android.view.View;
 
 import java.lang.reflect.Method;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
 
 /**
  * 阅读页广告拦截。
@@ -90,7 +88,7 @@ final class AdBlock {
 
     private static boolean hookOne(Method m) {
         try {
-            XposedBridge.hookMethod(m, new XC_MethodHook() {
+            Xp.hookMethod(m, new XpHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (!Config.on(Config.K_PURIFY)) {

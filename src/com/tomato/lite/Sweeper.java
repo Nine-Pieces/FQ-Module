@@ -15,9 +15,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 界面层净化：去广告控件、去营销浮层。
@@ -92,9 +89,9 @@ public final class Sweeper {
      */
     private static void hookApplication(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod("android.app.Instrumentation", cl,
+            Xp.findAndHookMethod("android.app.Instrumentation", cl,
                     "callApplicationOnCreate", android.app.Application.class,
-                    new XC_MethodHook() {
+                    new XpHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             if (param.args != null && param.args.length > 0
@@ -114,8 +111,8 @@ public final class Sweeper {
     /** 每个 Activity 真正 resume 时都会经过这里，比 hook Activity.onResume 更可靠。 */
     private static void hookResume(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod("android.app.Instrumentation", cl,
-                    "callActivityOnResume", Activity.class, new XC_MethodHook() {
+            Xp.findAndHookMethod("android.app.Instrumentation", cl,
+                    "callActivityOnResume", Activity.class, new XpHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             if (param.args.length < 1 || !(param.args[0] instanceof Activity)) {
@@ -190,7 +187,7 @@ public final class Sweeper {
 
     private static void hookDialog() {
         try {
-            XposedBridge.hookAllMethods(Dialog.class, "show", new XC_MethodHook() {
+            Xp.hookAllMethods(Dialog.class, "show", new XpHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (param.thisObject instanceof Dialog) {
@@ -242,7 +239,7 @@ public final class Sweeper {
     }
 
     private static void hookPopupWindow() {
-        XC_MethodHook hook = new XC_MethodHook() {
+        XpHook hook = new XpHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (!Config.on(Config.K_PURIFY)) {
@@ -275,8 +272,8 @@ public final class Sweeper {
             }
         };
         try {
-            XposedBridge.hookAllMethods(PopupWindow.class, "showAsDropDown", hook);
-            XposedBridge.hookAllMethods(PopupWindow.class, "showAtLocation", hook);
+            Xp.hookAllMethods(PopupWindow.class, "showAsDropDown", hook);
+            Xp.hookAllMethods(PopupWindow.class, "showAtLocation", hook);
             Host.ok("PopupWindow 检查");
         } catch (Throwable t) {
             Host.miss("PopupWindow#show");
@@ -297,7 +294,7 @@ public final class Sweeper {
 
     /** 广告位 / 浮件插进视图树的那一瞬间就收掉。 */
     private static void hookAddView() {
-        XC_MethodHook hook = new XC_MethodHook() {
+        XpHook hook = new XpHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
                 // 发帖钮 / 听书钮正常在 Entrances 里就让宿主不创建了；
@@ -344,7 +341,7 @@ public final class Sweeper {
             }
         };
         try {
-            XposedBridge.hookAllMethods(ViewGroup.class, "addView", hook);
+            Xp.hookAllMethods(ViewGroup.class, "addView", hook);
             Host.ok("addView 即时拦截");
         } catch (Throwable t) {
             Host.miss("ViewGroup#addView");
@@ -357,7 +354,7 @@ public final class Sweeper {
      */
     private static void hookSetVisibility() {
         try {
-            XposedBridge.hookAllMethods(View.class, "setVisibility", new XC_MethodHook() {
+            Xp.hookAllMethods(View.class, "setVisibility", new XpHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (inVisibility || !(param.thisObject instanceof View)) {
@@ -396,7 +393,7 @@ public final class Sweeper {
             return;
         }
         try {
-            XposedBridge.hookAllMethods(wmi, "addView", new XC_MethodHook() {
+            Xp.hookAllMethods(wmi, "addView", new XpHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (!Config.on(Config.K_PURIFY)) {
@@ -411,7 +408,7 @@ public final class Sweeper {
                         return;
                     }
                     try {
-                        XposedHelpers.callMethod(param.thisObject, "removeViewImmediate", v);
+                        Xp.callMethod(param.thisObject, "removeViewImmediate", v);
                     } catch (Throwable ignored) {
                     }
                     Log.i("[去悬浮] 已移除叠加层 " + shortName(v.getClass().getName()));
@@ -430,7 +427,7 @@ public final class Sweeper {
      */
     private static void hookSetText() {
         try {
-            XposedBridge.hookAllMethods(TextView.class, "setText", new XC_MethodHook() {
+            Xp.hookAllMethods(TextView.class, "setText", new XpHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (!(param.thisObject instanceof TextView)) {

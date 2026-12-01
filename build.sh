@@ -7,10 +7,10 @@ TOOLS="$PROJ/../build/tools"
 JAVA="$TOOLS/jdk-17.0.2/bin"
 BT="$TOOLS/build-tools"
 AJ="$(cygpath -w "$TOOLS/android-35/android.jar")"
-XP="$(cygpath -w "$TOOLS/api-82.jar")"
+XP="$(cygpath -w "$TOOLS/api-102.jar")"
 # 产物版本号：改版本时只需改这一行（清单里的 versionName 要同步）。
-# 临时验证可用环境变量覆盖：VER=1.6.56-dev APK=out/FanqieLite-dev.apk bash build.sh
-VER="${VER:-1.6.59}"
+# 临时验证可用环境变量覆盖：VER=1.7.0-dev APK=out/FanqieLite-dev.apk bash build.sh
+VER="${VER:-1.7.0}"
 APK="${APK:-out/FanqieLite-$VER.apk}"
 
 export JAVA_HOME="$(cygpath -w "$TOOLS/jdk-17.0.2")"
@@ -57,13 +57,16 @@ echo "[4/6] d8"
 
 echo "[5/6] package"
 python - <<'PY'
-import zipfile, shutil, os
+import zipfile, shutil
 src = "build/base.apk"
 dst = "build/unsigned.apk"
 shutil.copyfile(src, dst)
 with zipfile.ZipFile(dst, "a", zipfile.ZIP_DEFLATED) as z:
     z.write("build/dex/classes.dex", "classes.dex")
-    z.write("assets/xposed_init", "assets/xposed_init")
+    # libxposed 模块的元数据：入口类、作用域、API 版本。
+    # 老的 assets/xposed_init 只给旧 API 用，这里不再打包。
+    for name in ("module.prop", "java_init.list", "scope.list"):
+        z.write("xposed/META-INF/xposed/" + name, "META-INF/xposed/" + name)
 print("entries:", len(zipfile.ZipFile(dst).namelist()))
 PY
 

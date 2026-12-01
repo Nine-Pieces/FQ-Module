@@ -21,7 +21,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.WeakHashMap;
 
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 页面净化：书城频道栏（从 adapter 数据源里删掉多余频道页）、书架顶部横带 / 追更横幅 / 末尾推广格 / 推荐块、
@@ -286,18 +285,18 @@ public final class Clean {
         } catch (Throwable ignored) {
         }
         try {
-            Object pager = XposedHelpers.getObjectField(tabs, "V2");
+            Object pager = Xp.getObjectField(tabs, "V2");
             if (pager == null) {
                 return;
             }
-            Object ad = XposedHelpers.callMethod(pager, "getAdapter");
+            Object ad = Xp.callMethod(pager, "getAdapter");
             if (ad == null) {
                 return;
             }
-            int count = (Integer) XposedHelpers.callMethod(ad, "getCount");
+            int count = (Integer) Xp.callMethod(ad, "getCount");
             List<?> titles = null;
             try {
-                Object o = XposedHelpers.getObjectField(tabs, "f331102x1");
+                Object o = Xp.getObjectField(tabs, "f331102x1");
                 if (o instanceof List) {
                     titles = (List<?>) o;
                 }
@@ -356,8 +355,8 @@ public final class Clean {
             if (!changed) {
                 return;
             }
-            XposedHelpers.callMethod(ad, "notifyDataSetChanged");
-            XposedHelpers.callMethod(pager, "requestLayout");
+            Xp.callMethod(ad, "notifyDataSetChanged");
+            Xp.callMethod(pager, "requestLayout");
             Log.i("[书架] 已从页列表删除 收藏 / 圈子，只剩 书架 / 历史 两页");
             trimmedShelfAdapter = new WeakReference<Object>(ad);
             // 标签栏按新页数重建（宿主自己的 populate），不能在遍历过程中当场做
@@ -366,7 +365,7 @@ public final class Clean {
                 @Override
                 public void run() {
                     try {
-                        XposedHelpers.callMethod(row, "n");
+                        Xp.callMethod(row, "n");
                     } catch (Throwable t) {
                         Log.w("[书架] 标签重建失败：" + t);
                     }
@@ -1961,7 +1960,7 @@ public final class Clean {
      */
     private static void trimChannel(View pager) {
         try {
-            Object ad = XposedHelpers.callMethod(pager, "getAdapter");
+            Object ad = Xp.callMethod(pager, "getAdapter");
             if (ad == null) {
                 return;
             }
@@ -1974,7 +1973,7 @@ public final class Clean {
                 return;
             }
             final int keep = CHANNEL_KEEP.length;
-            channelTotal = (Integer) XposedHelpers.callMethod(ad, "getCount");
+            channelTotal = (Integer) Xp.callMethod(ad, "getCount");
             boolean changed = false;
             StringBuilder gone = new StringBuilder();
             for (java.lang.reflect.Field f : ad.getClass().getDeclaredFields()) {
@@ -2018,8 +2017,8 @@ public final class Clean {
                 changed = true;
             }
             if (changed) {
-                XposedHelpers.callMethod(ad, "notifyDataSetChanged");
-                XposedHelpers.callMethod(pager, "requestLayout");
+                Xp.callMethod(ad, "notifyDataSetChanged");
+                Xp.callMethod(pager, "requestLayout");
                 Log.i("[频道] 已从页列表删除 " + gone.toString().trim()
                         + "，只剩 推荐 / 小说 两页");
                 rebuildChannelTabs();
@@ -2109,7 +2108,7 @@ public final class Clean {
                 Log.w("[频道] 标签栏的列表改不动，标签保持收起状态");
                 return;
             }
-            XposedHelpers.callMethod(tabs, "n");
+            Xp.callMethod(tabs, "n");
             int n = row.getChildCount();
             if (n > keep) {
                 tabsFailed = new WeakReference<ViewGroup>(row);
@@ -2309,12 +2308,12 @@ public final class Clean {
                 undroppable(pv, "这一格不在列表里");
                 return;
             }
-            Object ad = XposedHelpers.callMethod(pv, "getAdapter");
+            Object ad = Xp.callMethod(pv, "getAdapter");
             if (ad == null || ad.getClass().getName().contains("Concat")) {
                 return;
             }
-            int pos = (Integer) XposedHelpers.callMethod(pv, "getChildAdapterPosition", cell);
-            int count = (Integer) XposedHelpers.callMethod(ad, "getItemCount");
+            int pos = (Integer) Xp.callMethod(pv, "getChildAdapterPosition", cell);
+            int count = (Integer) Xp.callMethod(ad, "getItemCount");
             if (pos < 0 || pos >= count || count <= 1) {
                 return;
             }
@@ -2392,7 +2391,7 @@ public final class Clean {
                     }
                 }
             }
-            XposedHelpers.callMethod(ad, "notifyItemRemoved", pos);
+            Xp.callMethod(ad, "notifyItemRemoved", pos);
             Log.i("[书架] 已从数据源删除「" + why + "」：" + shortName(victim.getClass().getName())
                     + "，列表剩 " + (count - 1) + " 项");
         } catch (Throwable t) {

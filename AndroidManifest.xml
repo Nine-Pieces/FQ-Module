@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.tomato.lite"
-    android:versionCode="85"
-    android:versionName="1.6.59">
+    android:versionCode="86"
+    android:versionName="1.7.0">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
@@ -23,11 +23,13 @@
         android:label="@string/app_name"
         android:supportsRtl="true">
 
-        <meta-data android:name="xposedmodule" android:value="true" />
         <!--
-            不写 xposeddescription：LSPosed 模块页就不显示简介那一行。
+            1.7.0 起改用 libxposed（现代 Xposed API）：
+            模块身份、入口类、作用域不再写在清单里，而是打包进 APK 的
+                META-INF/xposed/module.prop    （API 版本、作用域是否固定）
+                META-INF/xposed/java_init.list （入口类）
+                META-INF/xposed/scope.list     （作用域：com.dragon.read）
+            这几个文件由 build.sh 从 xposed/ 目录打包进去。
         -->
-        <meta-data android:name="xposedminversion" android:value="82" />
-        <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
     </application>
 </manifest>
