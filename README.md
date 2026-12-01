@@ -2,7 +2,7 @@
 
 一个让番茄小说变干净的模块。广告、弹窗、首页那些跟看书没关系的东西都删掉了，只留下看书要用的。
 
-当前版本 **v1.6.59**，番茄小说 7.4.7.32 上测的。
+当前版本 **v1.7.2**，番茄小说 7.4.7.32 上测的。
 
 装上没有图标、没有设置页、没有开关，去 LSPosed 里勾上番茄小说就行。
 
@@ -47,7 +47,7 @@
 
 ## 下载
 
-- Release（带安装包）：https://github.com/86106/FQ-Module/releases/tag/v1.6.59
+- Release（带安装包）：https://github.com/86106/FQ-Module/releases/tag/v1.7.2
 - 源码：https://github.com/86106/FQ-Module
 
 ## 免责声明
