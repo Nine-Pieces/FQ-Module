@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 import com.tomato.lite.core.Log;
-import com.tomato.lite.ui.Hide;
+import com.tomato.lite.purify.Hide;
 
 /**
  * 书架列表上的触摸拦截。

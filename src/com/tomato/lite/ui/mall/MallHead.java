@@ -17,11 +17,12 @@ import java.util.List;
 import java.util.WeakHashMap;
 import com.tomato.lite.api.Xp;
 import com.tomato.lite.core.Log;
+import com.tomato.lite.core.Metrics;
 import com.tomato.lite.ui.bottom.BottomBar;
 
-import static com.tomato.lite.ui.Kit.*;
-import static com.tomato.lite.ui.Hide.*;
-import static com.tomato.lite.ui.Clean.schedule;
+import static com.tomato.lite.tools.Kit.*;
+import static com.tomato.lite.purify.Hide.*;
+import static com.tomato.lite.purify.Clean.schedule;
 
 /**
  * 书城顶部：删掉「搜索框 + 分类」整行、频道行顶到状态栏、内容跟着上提、右上角补放大镜。
@@ -67,19 +68,6 @@ public final class MallHead {
 
     /** 书城顶部没处理成的原因只报一次，免得每轮轮询刷屏。 */
     public static boolean mallWarned;
-
-    /**
-     * 书架页实测的基准（由 BottomBar 在书架页写入）：书架标签左上角、历史标签右边缘、tab 行高度。
-     * 书城的「推荐 / 小说」直接照这几条摆，保证两个页面顶栏是同一个位置。
-     * -1 表示还没去过书架页，用 dp / 旧实测值兜底。
-     */
-    public static int SHELF_TAB_LEFT = -1;
-
-    public static int SHELF_TAB_TOP = -1;
-
-    public static int SHELF_TAB_RIGHT = -1;
-
-    public static int SHELF_ROW_H = -1;
 
     /**
      * 把「推荐 / 小说」摆到书架标签的位置（横向也一起对齐）。
@@ -554,7 +542,7 @@ public final class MallHead {
             // 基准是「历史」控件的右缘（实测 350）。但「说」比「史」字形窄 5px，
             // 同样钉控件右缘时墨迹右会差 5px；再关掉 clip 后「小」左撇完整、整块
             // 比历史宽 2px。把目标右移 5px，让「小说」墨迹左右同时贴合「历史」。
-            int target = (SHELF_TAB_RIGHT > 0 ? SHELF_TAB_RIGHT : 350) + 5;
+            int target = (Metrics.SHELF_TAB_RIGHT > 0 ? Metrics.SHELF_TAB_RIGHT : 350) + 5;
             float cur = second.getTranslationX();
             float want = cur + (target - right);
             if (Math.abs(want - cur) > 1f) {
@@ -664,8 +652,8 @@ public final class MallHead {
 
     /** 浮层压成多高：书架那条 tab 行多高就多高（没有基准时按 36dp，实测 126px）。 */
     public static int targetHeadHeight(View channel) {
-        if (SHELF_ROW_H > 0) {
-            return SHELF_ROW_H;
+        if (Metrics.SHELF_ROW_H > 0) {
+            return Metrics.SHELF_ROW_H;
         }
         return channel == null ? 0 : dip(channel, 36);
     }

@@ -1,4 +1,4 @@
-package com.tomato.lite.ui;
+package com.tomato.lite.purify;
 
 import android.app.Activity;
 import android.app.Dialog;

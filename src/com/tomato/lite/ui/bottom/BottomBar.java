@@ -24,8 +24,9 @@ import com.tomato.lite.core.Config;
 import com.tomato.lite.core.Host;
 import com.tomato.lite.core.HostSettings;
 import com.tomato.lite.core.Log;
+import com.tomato.lite.core.Metrics;
 import com.tomato.lite.ui.mall.MallHead;
-import com.tomato.lite.ui.Sweeper;
+import com.tomato.lite.purify.Sweeper;
 
 
 /**
@@ -392,12 +393,10 @@ public final class BottomBar {
                 cur = (View) vp;
                 if (cur.getWidth() >= sw && cur.getHeight() > 0
                         && cur.getHeight() < root.getHeight() / 3) {
-                    MallHead.SHELF_ROW_H = cur.getHeight();
+                    Metrics.SHELF_ROW_H = cur.getHeight();
                     break;
                 }
             }
-            MallHead.SHELF_TAB_LEFT = p[0];
-            MallHead.SHELF_TAB_TOP = p[1];
             // 「历史」是右锚定的那个标签：量它右边给书城「小说」当右锚目标。
             // 这样换分辨率 / 密度时不用再改 350 这个写死的实测值。
             TextView hist = findText(tabs, "历史", 0);
@@ -405,11 +404,11 @@ public final class BottomBar {
                 int[] hr = new int[2];
                 hist.getLocationOnScreen(hr);
                 if (hr[0] > 0) {
-                    MallHead.SHELF_TAB_RIGHT = hr[0] + hist.getWidth();
+                    Metrics.SHELF_TAB_RIGHT = hr[0] + hist.getWidth();
                 }
             }
             Log.i("[书架] 顶栏基准：标签 " + p[0] + "," + p[1]
-                    + "，历史右边 " + MallHead.SHELF_TAB_RIGHT + "，行高 " + MallHead.SHELF_ROW_H);
+                    + "，历史右边 " + Metrics.SHELF_TAB_RIGHT + "，行高 " + Metrics.SHELF_ROW_H);
         } catch (Throwable ignored) {
         }
     }

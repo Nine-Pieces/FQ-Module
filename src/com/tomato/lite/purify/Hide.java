@@ -1,4 +1,4 @@
-package com.tomato.lite.ui;
+package com.tomato.lite.purify;
 
 import android.view.MotionEvent;
 import android.view.View;
@@ -11,7 +11,7 @@ import java.util.WeakHashMap;
 import com.tomato.lite.core.Log;
 import com.tomato.lite.ui.shelf.ShelfTouch;
 
-import static com.tomato.lite.ui.Kit.*;
+import static com.tomato.lite.tools.Kit.*;
 import static com.tomato.lite.ui.shelf.ShelfClean.TOUCH_DEAD;
 
 /**

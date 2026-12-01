@@ -1,4 +1,4 @@
-package com.tomato.lite.ui;
+package com.tomato.lite.tools;
 
 import android.app.Activity;
 import android.content.Context;

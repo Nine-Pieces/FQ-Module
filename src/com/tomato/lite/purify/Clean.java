@@ -1,4 +1,4 @@
-package com.tomato.lite.ui;
+package com.tomato.lite.purify;
 
 import android.app.Activity;
 import android.view.View;
@@ -9,11 +9,11 @@ import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import com.tomato.lite.core.Log;
 
-import static com.tomato.lite.ui.Kit.*;
-import static com.tomato.lite.ui.Hide.*;
+import static com.tomato.lite.tools.Kit.*;
+import static com.tomato.lite.purify.Hide.*;
 import static com.tomato.lite.ui.mall.MallHead.*;
 import static com.tomato.lite.ui.shelf.ShelfClean.*;
-import static com.tomato.lite.ui.rule.TextRules.*;
+import static com.tomato.lite.purify.TextRules.*;
 
 /**
  * 页面净化入口：什么时候扫、扫到之后交给谁。

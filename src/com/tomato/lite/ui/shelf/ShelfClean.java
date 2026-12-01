@@ -12,12 +12,12 @@ import com.tomato.lite.api.Xp;
 import com.tomato.lite.core.Log;
 import com.tomato.lite.ui.bottom.BottomBar;
 
-import com.tomato.lite.ui.Sweeper;
-import static com.tomato.lite.ui.Clean.ENTRY_BOX;
-import static com.tomato.lite.ui.Clean.KEEP_IN_BOX;
-import static com.tomato.lite.ui.Kit.*;
-import static com.tomato.lite.ui.Hide.*;
-import static com.tomato.lite.ui.rule.TextRules.*;
+import com.tomato.lite.purify.Sweeper;
+import static com.tomato.lite.purify.Clean.ENTRY_BOX;
+import static com.tomato.lite.purify.Clean.KEEP_IN_BOX;
+import static com.tomato.lite.tools.Kit.*;
+import static com.tomato.lite.purify.Hide.*;
+import static com.tomato.lite.purify.TextRules.*;
 
 /**
  * 书架：列表对齐、顶部标签只留「书架 / 历史」、横带与推广格收起。

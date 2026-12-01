@@ -1,4 +1,4 @@
-package com.tomato.lite.ui.rule;
+package com.tomato.lite.purify;
 
 import android.app.Activity;
 import android.content.Context;
@@ -7,11 +7,11 @@ import android.widget.TextView;
 import java.util.WeakHashMap;
 import com.tomato.lite.ui.shelf.ShelfTouch;
 
-import com.tomato.lite.ui.Sweeper;
-import static com.tomato.lite.ui.Clean.COVER_LISTEN;
-import static com.tomato.lite.ui.Clean.inCoverToolbar;
-import static com.tomato.lite.ui.Kit.*;
-import static com.tomato.lite.ui.Hide.*;
+import com.tomato.lite.purify.Sweeper;
+import static com.tomato.lite.purify.Clean.COVER_LISTEN;
+import static com.tomato.lite.purify.Clean.inCoverToolbar;
+import static com.tomato.lite.tools.Kit.*;
+import static com.tomato.lite.purify.Hide.*;
 import static com.tomato.lite.ui.shelf.ShelfClean.*;
 import static com.tomato.lite.ui.mall.MallHead.*;
 

@@ -9,7 +9,7 @@ import com.tomato.lite.api.XpHookReplacement;
 import com.tomato.lite.core.Config;
 import com.tomato.lite.core.Host;
 import com.tomato.lite.core.Log;
-import com.tomato.lite.ui.Clean;
+import com.tomato.lite.purify.Clean;
 
 
 /**

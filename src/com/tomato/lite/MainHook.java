@@ -9,7 +9,7 @@ import com.tomato.lite.ad.PopupGate;
 import com.tomato.lite.api.Xp;
 import com.tomato.lite.core.Host;
 import com.tomato.lite.core.Log;
-import com.tomato.lite.ui.Sweeper;
+import com.tomato.lite.purify.Sweeper;
 import com.tomato.lite.ui.bottom.BottomBar;
 import com.tomato.lite.ui.entry.Entrances;
 
