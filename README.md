@@ -47,7 +47,7 @@
 
 ## 下载
 
-- Release（带安装包）：https://github.com/86106/FQ-Module/releases/tag/v1.7.2
+- Release（带安装包）：https://github.com/86106/FQ-Module/releases/tag/88-1.7.2
 - 源码：https://github.com/86106/FQ-Module
 
 ## 免责声明
