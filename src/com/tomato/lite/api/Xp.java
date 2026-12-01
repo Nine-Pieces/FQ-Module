@@ -108,6 +108,7 @@ public final class Xp {
     }
 
     // ================= 挂 hook =================
+
     /** 挂单个方法。 */
     public static void hookMethod(Method m, XpHook hook) {
         if (m == null) {

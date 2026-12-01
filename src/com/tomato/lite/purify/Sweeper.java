@@ -2,19 +2,14 @@ package com.tomato.lite.purify;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewParent;
-import android.widget.PopupWindow;
-import android.widget.TextView;
-
+import android.view.WindowManager;
 import java.lang.ref.WeakReference;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-
 import com.tomato.lite.api.Xp;
 import com.tomato.lite.api.XpHook;
 import com.tomato.lite.core.Config;
@@ -23,48 +18,31 @@ import com.tomato.lite.core.Log;
 import com.tomato.lite.ad.PopupGate;
 import com.tomato.lite.ui.bottom.BottomBar;
 
+import static com.tomato.lite.tools.Kit.*;
+import static com.tomato.lite.purify.SweepRules.*;
+import static com.tomato.lite.purify.Hide.*;
+import android.widget.PopupWindow;
+import android.widget.TextView;
+import java.util.ArrayList;
 
 /**
- * 界面层净化：去广告控件、去营销浮层。
+ * 界面净化的触发层：什么时候去扫、扫完交给谁。
  *
- * 这里的核心不是「每隔几秒扫一遍」，而是**跟宿主同步触发**：
- *   Activity 切换 → 扫一遍；
- *   TextView 落文案（网络数据回来）→ 命中词表就当场收掉；
- *   ViewGroup.addView（广告位 / 悬浮挂件插进来）→ 插的瞬间收掉；
- *   WindowManager 加窗（全局红包球）→ 加窗瞬间移除。
- * 番茄的广告大多是**数据回来之后**才渲染的，只靠定时扫描会一直漏。
+ * 一共八个触发点 + 一个兜底巡检，按「从早到晚」排：
+ *   1. Application 起来 —— 拿上下文、拉一次配置；
+ *   2. Activity resume —— 整页扫一遍（切页、返回都走这里）；
+ *   3. addView / setVisibility / setText —— 视图进树、又冒出来、文案落地，当场判；
+ *   4. Dialog / PopupWindow / WindowManager —— 弹窗和全局浮层；
+ *   5. 定时巡检 —— 以上都没经过时的兜底。
+ *
+ * 判定规则在 {@link SweepRules}，收起动作在 {@link Hide}，页面级规则在 {@link Clean}。
  */
 public final class Sweeper {
 
     public static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    /** 营销 / 激励类文案（浮层、卡片、气泡上的字）。 */
-    public static final String[] PROMO_WORDS = {
-            "恭喜获得", "立即领取", "开心收下", "立即提现", "去提现", "做任务领",
-            "看视频领", "看广告得", "打开宝箱", "新人礼包", "限时优惠", "领取红包",
-            "立即开通", "开通会员", "免广告特权", "翻倍领取", "幸运大转盘",
-            "邀请好友", "限时福利", "签到领", "看视频得", "领金币", "领现金",
-            "赚金币", "去赚更多", "赚更多", "金币翻倍", "看视频赚"
-    };
-
-    /** 广告 / 挂件的类名特征（命中即整棵收掉）。 */
-    public static final String[] AD_CLASS_WORDS = {
-            "pendant", "bannerad", "nativead", "feedad", "adview", "adcard",
-            "adslot", "rewardvideo", "splashad", "adfloat", "onestopad", "adcontainer"
-    };
-
-    /** 番茄广告位类的包名前缀。 */
-    public static final String AD_PKG = "com.dragon.read.ad.";
-
-    /** 底栏 tab 的文案，不属于营销词，不能当浮层收掉。 */
-    private static final String[] TAB_TEXTS = {
-            "书架", "书城", "我的", "赚钱", "福利", "短剧", "剧场", "商城", "听书", "社区", "首页"
-    };
-
-    private static final ConcurrentHashMap<String, Boolean> CLASS_CACHE =
-            new ConcurrentHashMap<String, Boolean>();
-
     private static WeakReference<Activity> lastSwept;
+
     private static long lastSweepAt;
 
     /** 最近一次 resume 的 Activity：配置变了要按新设置重扫它。 */
@@ -126,7 +104,6 @@ public final class Sweeper {
         }
     }
 
-    // ================= 触发点（生命周期 / 进树 / 文案） =================
     /** 每个 Activity 真正 resume 时都会经过这里，比 hook Activity.onResume 更可靠。 */
     private static void hookResume(ClassLoader cl) {
         try {
@@ -299,18 +276,6 @@ public final class Sweeper {
         }
     }
 
-    /** 这些类整个不许进视图树：宿主想插进来时当场拦下，控件等于不存在。 */
-    private static final String[] DROP_CLASSES = {"mk5.m", "jx6.q"};
-
-    public static boolean isDropClass(String name) {
-        for (String d : DROP_CLASSES) {
-            if (d.equals(name)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     /** 广告位 / 浮件插进视图树的那一瞬间就收掉。 */
     private static void hookAddView() {
         XpHook hook = new XpHook() {
@@ -402,7 +367,6 @@ public final class Sweeper {
     }
 
     private static boolean inVisibility;
-
 
     /** 全局叠加层（红包球、福利浮标走 WindowManager，不在任何页面树里）。 */
     private static void hookWindowManager(ClassLoader cl) {
@@ -504,8 +468,7 @@ public final class Sweeper {
         }
     }
 
-    // ================= 整页清扫（resume / 切页兜底） =================
-    public static void sweep(Activity a) {
+    private static void sweep(Activity a) {
         if (a == null) {
             return;
         }
@@ -596,248 +559,4 @@ public final class Sweeper {
         }
     }
 
-    // ================= 规则与工具（文案判定 / 隐藏动作） =================
-    public static boolean isAdClass(String name) {
-        if (name == null || name.length() == 0) {
-            return false;
-        }
-        Boolean cached = CLASS_CACHE.get(name);
-        if (cached != null) {
-            return cached.booleanValue();
-        }
-        boolean r = computeAd(name);
-        if (CLASS_CACHE.size() < 2048) {
-            CLASS_CACHE.put(name, Boolean.valueOf(r));
-        }
-        return r;
-    }
-
-    private static boolean computeAd(String name) {
-        if (name.startsWith(AD_PKG)) {
-            return true;
-        }
-        String low = name.toLowerCase();
-        // 番茄自己的广告 SDK 容器类常见命名
-        if (low.contains(".ad.") || low.endsWith(".ad")) {
-            return true;
-        }
-        for (String k : AD_CLASS_WORDS) {
-            if (hasWord(name, k)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * 关键词必须落在「单词开头」才算命中：类名是驼峰的，LoadView / ContinueReadView 里的
-     * "adview" 只是 lo-ad-view、re-ad-view 的巧合。实测 7.4.7.32：漫画章末的「继续阅读」
-     * （ComicBookEndContinueReadView）就是这样被当成广告收掉的。
-     * 单词开头 = 类名开头、紧跟 "."、或前一个字母是大写。
-     */
-    private static boolean hasWord(String name, String word) {
-        String low = name.toLowerCase();
-        int i = low.indexOf(word);
-        while (i >= 0) {
-            if (i == 0 || name.charAt(i - 1) == '.' || Character.isUpperCase(name.charAt(i - 1))) {
-                return true;
-            }
-            i = low.indexOf(word, i + 1);
-        }
-        return false;
-    }
-
-    /**
-     * 精确匹配的金币 / 福利小胶囊文案。
-     * 这些是固定短标签，永远不会是正文，所以不受「列表内不收敛」那条限制。
-     */
-    private static final String[] EXACT_PROMO = {
-            "阅读赚金币", "去赚更多", "赚金币", "看视频赚钱", "领金币", "开宝箱"
-    };
-
-    public static boolean isExactPromo(String s) {
-        for (String w : EXACT_PROMO) {
-            if (w.equals(s)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * 番茄把阅读页那个金币入口做成了会变的倒计时胶囊：
-     * 「阅读赚金币」→「05:00得29金币」→「去赚更多」，文案一直在变，精确匹配抓不住。
-     * 但它们一定带「金币」两个字、而且都很短，就按这个特征认。
-     *
-     * 注意：这条判据很宽（书名、章节名里都可能有「金币」），
-     * 所以调用方必须再排除「列表里的内容项」——见 {@link #insideList}。
-     */
-    public static boolean isCoinChip(String s) {
-        return s.length() <= 12 && s.contains("金币");
-    }
-
-    /**
-     * 收掉一个小胶囊：只往上走「尺寸小、子项少」的包装层。
-     * 不能被带到整条工具栏上——阅读页顶栏也才 3 个子项，误伤就把章节标题一起收没了。
-     */
-    public static void hideSmallPromo(View v) {
-        if (v == null) {
-            return;
-        }
-        View target = v;
-        ViewParent p = v.getParent();
-        int guard = 0;
-        while (p instanceof ViewGroup && guard < 4) {
-            ViewGroup g = (ViewGroup) p;
-            int w = g.getWidth() > 0 ? g.getWidth() : g.getMeasuredWidth();
-            if (g.getChildCount() > 4 || w > 420) {
-                break;
-            }
-            target = g;
-            p = g.getParent();
-            guard++;
-        }
-        hide(target, "金币胶囊");
-    }
-
-    public static boolean looksLikeMarketing(String text) {
-        if (text == null || text.length() == 0) {
-            return false;
-        }
-        // 有推广文案，同时不能只是个 tab 名
-        if (isTabText(text.trim())) {
-            return false;
-        }
-        return containsAny(text, PROMO_WORDS);
-    }
-
-    public static boolean containsAny(String text, String[] words) {
-        if (text == null || text.length() == 0) {
-            return false;
-        }
-        for (String w : words) {
-            if (text.contains(w)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public static boolean isTabText(String s) {
-        for (String t : TAB_TEXTS) {
-            if (t.equals(s)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public static void hide(View v, String why) {
-        if (v == null) {
-            return;
-        }
-        try {
-            if (v.getVisibility() != View.GONE) {
-                v.setVisibility(View.GONE);
-                Log.d("[去广告] " + why + "：" + shortName(v.getClass().getName()));
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /**
-     * 命中文案的节点往上找 1~3 层，把整张卡片一起收掉。
-     * 约束：只在小容器里往上走，避免把整个页面收掉。
-     */
-    public static void hidePromoNode(View v) {
-        if (v == null) {
-            return;
-        }
-        View target = v;
-        ViewParent p = v.getParent();
-        int guard = 0;
-        while (p instanceof ViewGroup && guard < 3) {
-            ViewGroup g = (ViewGroup) p;
-            if (g.getChildCount() > 4) {
-                break;
-            }
-            target = g;
-            p = g.getParent();
-            guard++;
-        }
-        hide(target, "营销节点");
-    }
-
-    /**
-     * 是不是列表里的内容项。
-     * 列表里的是正文/卡片（比如会员页那些按钮），不是浮层，不能按文案收掉，
-     * 否则会把正常页面点掉一块。
-     */
-    public static boolean insideList(View v) {
-        return insideList(v, 8);
-    }
-
-    /**
-     * 同上，maxUp = 往上找几层。
-     * 类名忽略大小写：书架列表是 NestedBookshelfRecyclerview（小写 v），区分大小写会认不出来 ——
-     * 后果是带「金币」的书名被当胶囊收、每加一格书都白排一个底栏检查任务。
-     */
-    public static boolean insideList(View v, int maxUp) {
-        View cur = v;
-        for (int i = 0; i < maxUp && cur != null; i++) {
-            String n = cur.getClass().getName().toLowerCase();
-            if (n.contains("recyclerview") || n.contains("listview")) {
-                return true;
-            }
-            ViewParent p = cur.getParent();
-            cur = (p instanceof View) ? (View) p : null;
-        }
-        return false;
-    }
-
-    public static String allText(View v, int depth) {
-        StringBuilder sb = new StringBuilder();
-        collect(v, sb, depth);
-        return sb.toString();
-    }
-
-    private static void collect(View v, StringBuilder sb, int depth) {
-        if (v == null || depth > 12) {
-            return;
-        }
-        if (v instanceof TextView) {
-            CharSequence cs = ((TextView) v).getText();
-            if (cs != null && cs.length() > 0 && cs.length() < 80) {
-                sb.append(cs).append('\n');
-            }
-        }
-        if (v instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) v;
-            int c = g.getChildCount();
-            for (int i = 0; i < c; i++) {
-                collect(g.getChildAt(i), sb, depth + 1);
-            }
-        }
-    }
-
-    public static void collectTextViews(View v, List<TextView> out, int depth) {
-        if (v == null || depth > 16) {
-            return;
-        }
-        if (v instanceof TextView) {
-            out.add((TextView) v);
-        }
-        if (v instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) v;
-            int c = g.getChildCount();
-            for (int i = 0; i < c; i++) {
-                collectTextViews(g.getChildAt(i), out, depth + 1);
-            }
-        }
-    }
-
-    public static String shortName(String fqcn) {
-        int i = fqcn.lastIndexOf('.');
-        return i < 0 ? fqcn : fqcn.substring(i + 1);
-    }
 }

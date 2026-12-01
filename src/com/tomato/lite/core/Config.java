@@ -20,21 +20,14 @@ public final class Config {
     private Config() {
     }
 
-    /** 永远开。 */
+    /**
+     * 永远开。
+     *
+     * 每个 hook 前面都还留着 {@code if (!Config.on(...)) return;} 这样的判断，
+     * 以后真要加开关时，改这里 + 让 on() 读真实存储即可，调用点一个都不用动。
+     */
     public static boolean on(String key) {
         return true;
-    }
-
-    public static boolean get(String key, boolean def) {
-        return true;
-    }
-
-    public static void set(String key, boolean value) {
-        // 没有配置了
-    }
-
-    public static void reload() {
-        // 没有配置了
     }
 
     public static void boot(android.content.Context c) {

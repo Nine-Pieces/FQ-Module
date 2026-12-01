@@ -25,9 +25,9 @@ import com.tomato.lite.core.Host;
 import com.tomato.lite.core.HostSettings;
 import com.tomato.lite.core.Log;
 import com.tomato.lite.core.Metrics;
-import com.tomato.lite.ui.mall.MallHead;
 import com.tomato.lite.purify.Sweeper;
 
+import static com.tomato.lite.tools.Kit.*;
 
 /**
  * 底栏：只留「书架」「书城」两个 tab；书架右上角补一个「设置」入口。
@@ -50,7 +50,7 @@ import com.tomato.lite.purify.Sweeper;
  */
 public final class BottomBar {
 
-    public static final String TAG_SETTINGS = "fqmini_settings";
+    private static final String TAG_SETTINGS = "fqmini_settings";
 
     private static final String CIRCLE = "圈子";
 
@@ -144,11 +144,6 @@ public final class BottomBar {
                 }
             }
         });
-    }
-
-    /** 这个容器是不是在 RecyclerView / ListView 里（判断统一放在 Sweeper，类名忽略大小写）。 */
-    private static boolean insideList(View v) {
-        return Sweeper.insideList(v, 6);
     }
 
     // ================= 收掉 tab =================
@@ -419,7 +414,7 @@ public final class BottomBar {
             return null;
         }
         if (v.getClass().getName().contains("SlidingTabLayout")) {
-            if (hasText(v, "书架", 8) && hasText(v, "历史", 8)) {
+            if (hasTextWithin(v, "书架", 8) && hasTextWithin(v, "历史", 8)) {
                 return (ViewGroup) v;
             }
             // 裁过页之后标签只剩两个，也可以从 tab 自己的标题表认出来
@@ -447,7 +442,7 @@ public final class BottomBar {
         return null;
     }
 
-    private static boolean hasText(View v, String s, int depth) {
+    private static boolean hasTextWithin(View v, String s, int depth) {
         if (v == null || depth < 0) {
             return false;
         }
@@ -458,7 +453,7 @@ public final class BottomBar {
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) {
-                if (hasText(g.getChildAt(i), s, depth - 1)) {
+                if (hasTextWithin(g.getChildAt(i), s, depth - 1)) {
                     return true;
                 }
             }
@@ -502,7 +497,7 @@ public final class BottomBar {
      */
     private static int[] cardGaps(View root, int screenW) {
         Context ctx = root.getContext();
-        return new int[]{dp(ctx, 16), dp(ctx, 22)};
+        return new int[]{dip(ctx, 16), dip(ctx, 22)};
     }
 
     /** 把那两个图标真删掉，原位放「设置」。 */
@@ -519,8 +514,8 @@ public final class BottomBar {
                     }
                 }
             }
-            if (gap < dp(box.getContext(), 16)) {
-                gap = dp(box.getContext(), 16);
+            if (gap < dip(box.getContext(), 16)) {
+                gap = dip(box.getContext(), 16);
             }
             for (int i = box.getChildCount() - 1; i >= 0; i--) {
                 View c = box.getChildAt(i);
@@ -541,7 +536,7 @@ public final class BottomBar {
             label.setSingleLine(true);
             copyTabStyle(label, tabs);
             // 左留一点视觉呼吸，右边留出和原图标一样的边距。
-            label.setPadding(dp(ctx, 8), 0, gap, 0);
+            label.setPadding(dip(ctx, 8), 0, gap, 0);
             label.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -580,7 +575,7 @@ public final class BottomBar {
                             Rect b = new Rect();
                             pt.getTextBounds(s, 0, s.length(), b);
                             bearing = Math.round(adv - b.right);
-                            if (bearing < 0 || bearing > dp(c, 4)) {
+                            if (bearing < 0 || bearing > dip(c, 4)) {
                                 bearing = 0;
                             }
                         } catch (Throwable ignored) {
@@ -607,14 +602,6 @@ public final class BottomBar {
             return false;
         }
     }
-
-    private static int dp(Context ctx, int v) {
-        if (ctx == null) {
-            return v * 2;
-        }
-        return Math.round(v * ctx.getResources().getDisplayMetrics().density);
-    }
-
             /**
      * 抄书架 tab 的文字样式：字号取「书架 / 历史」里小的那个（未选中态），
      * 颜色取深的那个（主文字色），字重保持正常不加粗。
@@ -658,43 +645,6 @@ public final class BottomBar {
         int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
         return (r * 299 + g * 587 + b * 114) / 1000;
     }
-
-    // ================= 小工具 =================
-
-    /** 取一个节点的 tab 文案：只看 3 层以内、长度 ≤6 的文字，避免抓到正文。 */
-    private static String labelOf(View v) {
-        if (v == null) {
-            return "";
-        }
-        String t = textIn(v, 0);
-        if (t.length() == 0) {
-            return "";
-        }
-        t = t.replace("\n", "").replace(" ", "").trim();
-        return t.length() > 6 ? "" : t;
-    }
-
-    private static String textIn(View v, int depth) {
-        if (v == null || depth > 3) {
-            return "";
-        }
-        if (v instanceof TextView) {
-            CharSequence cs = ((TextView) v).getText();
-            return cs == null ? "" : cs.toString();
-        }
-        if (v instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) v;
-            int n = g.getChildCount();
-            for (int i = 0; i < n; i++) {
-                String s = textIn(g.getChildAt(i), depth + 1);
-                if (s.length() > 0) {
-                    return s;
-                }
-            }
-        }
-        return "";
-    }
-
     private static TextView findText(View v, String text, int depth) {
         if (v == null || depth > 18) {
             return null;
@@ -773,6 +723,5 @@ public final class BottomBar {
         }
         return sb.toString();
     }
-
 
 }

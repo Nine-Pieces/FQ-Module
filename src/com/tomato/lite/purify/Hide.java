@@ -12,6 +12,7 @@ import com.tomato.lite.core.Log;
 import com.tomato.lite.ui.shelf.ShelfTouch;
 
 import static com.tomato.lite.tools.Kit.*;
+import static com.tomato.lite.purify.SweepRules.*;
 import static com.tomato.lite.ui.shelf.ShelfClean.TOUCH_DEAD;
 
 /**
@@ -36,7 +37,7 @@ public final class Hide {
      * 这里查表是 O(1)，key 弱引用，页面回收后自动出表。
      * View 没有重写 equals/hashCode，语义仍然是「同一个对象」。
      */
-    public static final WeakHashMap<View, Boolean> GONED = new WeakHashMap<View, Boolean>();
+    private static final WeakHashMap<View, Boolean> GONED = new WeakHashMap<View, Boolean>();
 
     public static final class Slot {
         public final WeakReference<View> ref;
@@ -87,7 +88,7 @@ public final class Hide {
 
     // ================= 真收（GONE） =================
 
-    public static void markGone(View v) {
+    private static void markGone(View v) {
         if (v == null) {
             return;
         }
@@ -103,7 +104,7 @@ public final class Hide {
     }
 
     /** 这一格是不是已经登记在「已收起」表里（宿主反复把它设回可见时会重复进来）。 */
-    public static boolean slotted(View v) {
+    private static boolean slotted(View v) {
         synchronized (SLOTS) {
             for (int i = 0; i < SLOTS.size(); i++) {
                 if (SLOTS.get(i).ref.get() == v) {
@@ -122,7 +123,6 @@ public final class Hide {
             return GONED.containsKey(v);
         }
     }
-
 
     // ================= 软收（高度归零 + INVISIBLE） =================
 
@@ -238,7 +238,7 @@ public final class Hide {
      * 宿主按坐标找项（findChildViewUnder）就仍然能找到它 —— 这就是
      * 「看不见但点得动」的根因。这里直接把 frame 压掉，立刻生效。
      */
-    public static void squash(View v) {
+    private static void squash(View v) {
         try {
             if (v.getHeight() > 0) {
                 v.layout(v.getLeft(), v.getTop(), v.getRight(), v.getTop());
@@ -297,7 +297,6 @@ public final class Hide {
         }
     }
 
-
     // ================= 触摸拦截 =================
 
     /**
@@ -341,7 +340,7 @@ public final class Hide {
         return false;
     }
 
-    public static boolean hasAnyWord(View v, String[] words, int depth) {
+    private static boolean hasAnyWord(View v, String[] words, int depth) {
         if (depth > 10) {
             return false;
         }
@@ -351,6 +350,55 @@ public final class Hide {
             }
         }
         return false;
+    }
+
+    // ================= 按特征收掉一整块 =================
+
+    /**
+     * 收掉一个小胶囊：只往上走「尺寸小、子项少」的包装层。
+     * 不能被带到整条工具栏上——阅读页顶栏也才 3 个子项，误伤就把章节标题一起收没了。
+     */
+    public static void hideSmallPromo(View v) {
+        if (v == null) {
+            return;
+        }
+        View target = v;
+        ViewParent p = v.getParent();
+        int guard = 0;
+        while (p instanceof ViewGroup && guard < 4) {
+            ViewGroup g = (ViewGroup) p;
+            int w = g.getWidth() > 0 ? g.getWidth() : g.getMeasuredWidth();
+            if (g.getChildCount() > 4 || w > 420) {
+                break;
+            }
+            target = g;
+            p = g.getParent();
+            guard++;
+        }
+        hide(target, "金币胶囊");
+    }
+
+    /**
+     * 命中文案的节点往上找 1~3 层，把整张卡片一起收掉。
+     * 约束：只在小容器里往上走，避免把整个页面收掉。
+     */
+    public static void hidePromoNode(View v) {
+        if (v == null) {
+            return;
+        }
+        View target = v;
+        ViewParent p = v.getParent();
+        int guard = 0;
+        while (p instanceof ViewGroup && guard < 3) {
+            ViewGroup g = (ViewGroup) p;
+            if (g.getChildCount() > 4) {
+                break;
+            }
+            target = g;
+            p = g.getParent();
+            guard++;
+        }
+        hide(target, "营销节点");
     }
 
     public static void hide(View v, String why) {

@@ -84,7 +84,7 @@ public final class Host {
         return n;
     }
 
-    public static boolean isBool(Method m) {
+    private static boolean isBool(Method m) {
         return m != null && m.getReturnType() == Boolean.TYPE;
     }
 

@@ -12,6 +12,7 @@ import com.tomato.lite.core.Log;
 import static com.tomato.lite.tools.Kit.*;
 import static com.tomato.lite.purify.Hide.*;
 import static com.tomato.lite.ui.mall.MallHead.*;
+import static com.tomato.lite.ui.mall.MallChannel.*;
 import static com.tomato.lite.ui.shelf.ShelfClean.*;
 import static com.tomato.lite.purify.TextRules.*;
 
@@ -35,15 +36,15 @@ public final class Clean {
      */
     public static final String COVER_LISTEN = "听书";
 
-    public static final String COVER_TOOLBAR = "BookCoverPageToolBar";
+    private static final String COVER_TOOLBAR = "BookCoverPageToolBar";
 
-    public static WeakReference<View> preRoot;
+    private static WeakReference<View> preRoot;
 
-    public static boolean dirty;
+    private static boolean dirty;
 
-    public static boolean pending;
+    private static boolean pending;
 
-    public static final String ENTRY_PKG = "com.dragon.read.social.pagehelper.reader.helper.";
+    private static final String ENTRY_PKG = "com.dragon.read.social.pagehelper.reader.helper.";
 
     public static final String ENTRY_BOX = ENTRY_PKG + "ReaderFansClubEntryHelper$b";
 
@@ -62,7 +63,6 @@ public final class Clean {
             Log.e("Clean.process", t);
         }
     }
-
 
     // ================= 先手隐藏（赶在真删之前） =================
 
@@ -160,7 +160,7 @@ public final class Clean {
  *    而这个 $b 容器里第一项是「加入书架」(AddBookShelfView)，只能收后两项、不能收容器。
  *    顶栏那组晚一帧收掉，右下角「听」圆钮就会按旧高度落位再跳一次 —— 所以在 addView 里先收。
      */
-    public static void killEarly(View v) {
+    private static void killEarly(View v) {
         if (v == null) {
             return;
         }
@@ -220,13 +220,13 @@ public final class Clean {
         }
     }
 
-    public static void trimEntry(ViewGroup box) {
+    private static void trimEntry(ViewGroup box) {
         for (int i = 0; i < box.getChildCount(); i++) {
             trimEntryChild(box.getChildAt(i));
         }
     }
 
-    public static void trimEntryChild(View child) {
+    private static void trimEntryChild(View child) {
         if (child == null || hasChildClass(child, KEEP_IN_BOX, 3)) {
             return;
         }
@@ -238,7 +238,7 @@ public final class Clean {
     }
 
     /** 详情页工具条进树：把里面那一项「听书」收掉。只看文字节点，不深。 */
-    public static void trimCoverToolbar(View v) {
+    private static void trimCoverToolbar(View v) {
         if (v == null || v instanceof TextView) {
             if (v != null && COVER_LISTEN.equals(label((TextView) v))) {
                 killView(v, "详情页右上角听书");
@@ -256,7 +256,7 @@ public final class Clean {
 
     // ================= 预绘制与兜底扫描 =================
 
-    public static void installPreDraw() {
+    private static void installPreDraw() {
         View root = null;
         Activity a = Sweeper.currentActivity();
         if (a != null && a.getWindow() != null) {

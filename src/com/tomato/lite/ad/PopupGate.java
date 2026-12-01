@@ -15,6 +15,7 @@ import com.tomato.lite.api.XpHook;
 import com.tomato.lite.core.Config;
 import com.tomato.lite.core.Host;
 import com.tomato.lite.core.Log;
+import com.tomato.lite.tools.Kit;
 import com.tomato.lite.purify.Sweeper;
 
 
@@ -201,14 +202,14 @@ public final class PopupGate {
     }
 
     /** 在整棵视图树里找「跳过」并点击。 */
-    public static boolean clickSkip(Activity a) {
+    private static boolean clickSkip(Activity a) {
         try {
             View root = a.getWindow() == null ? null : a.getWindow().getDecorView();
             if (root == null) {
                 return false;
             }
             List<TextView> list = new ArrayList<TextView>();
-            Sweeper.collectTextViews(root, list, 0);
+            Kit.collectTextViews(root, list, 0);
             for (TextView tv : list) {
                 CharSequence cs = tv.getText();
                 if (cs == null) {

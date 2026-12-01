@@ -29,9 +29,9 @@ public final class ShelfClean {
     private ShelfClean() {
     }
 
-    /** 书架顶部那条横带：左边「今日听读 / 打卡」，右边「筛选 / 编辑」。 */
     // ================= 词表与状态 =================
 
+    /** 书架顶部那条横带：左边「今日听读 / 打卡」，右边「筛选 / 编辑」。 */
     public static final String[] BAND_CONTAINS = {"今日听读"};
 
     /** 书架底部推荐 / 最近看过这一整块：按列表项整块收，不只收标题。 */
@@ -48,13 +48,15 @@ public final class ShelfClean {
             "为你推荐", "猜你喜欢", "根据你的喜好", "书荒急救", "大家正在看", "最近看过"
     };
 
-    public static WeakReference<Object> trimmedShelfAdapter;
+    private static WeakReference<Object> trimmedShelfAdapter;
 
     /** 已经从数据源里删掉的列表格。同一格会按每个文字各进来一次，删一次就够。 */
-    public static final WeakHashMap<View, Boolean> DROPPED = new WeakHashMap<View, Boolean>();
+    private static final WeakHashMap<View, Boolean> DROPPED = new WeakHashMap<View, Boolean>();
 
     /** 「删不掉」的原因只报一次，免得刷日志。 */
-    public static final WeakHashMap<Object, Boolean> UNDROPPABLE = new WeakHashMap<Object, Boolean>();
+    private static final WeakHashMap<Object, Boolean> UNDROPPABLE = new WeakHashMap<Object, Boolean>();
+
+    // ================= 列表对齐 + 标签裁剪 =================
 
     /**
      * 书架顶部的 tab 行：只留「书架」「历史」。
@@ -63,10 +65,9 @@ public final class ShelfClean {
      * 页面和 Fragment 也照样创建。三个等长 List（页面 / 标题 / 类型）必须一起裁，
      * tab 行自己存的几份等长 List 也要裁，最后让宿主按新页数重建标签。
      */
-    /** 书架 tab 里的书架页列表和历史页列表，类名都是 NestedBookshelfRecyclerview。 */
-    // ================= 列表对齐 + 标签裁剪 =================
 
-    public static void collectShelfLists(View v, List<View> out, int d) {
+    /** 书架 tab 里的书架页列表和历史页列表，类名都是 NestedBookshelfRecyclerview。 */
+    private static void collectShelfLists(View v, List<View> out, int d) {
         if (v == null || d > 30) {
             return;
         }
@@ -90,7 +91,7 @@ public final class ShelfClean {
      * 这里按实测坐标算差值把低的那个提上去；用 translationY 是因为两个列表的 padding 都是 0，
      * 改 padding 无从改起。算位置时先扣掉已加的平移，反复跑不会越移越远。
      */
-    public static void alignShelfLists(View root) {
+    private static void alignShelfLists(View root) {
         List<View> lists = new ArrayList<View>();
         collectShelfLists(root, lists, 0);
         if (lists.size() < 2) {
@@ -225,7 +226,7 @@ public final class ShelfClean {
         }
     }
 
-    public static void trimList(List<?> l, int keep) {
+    private static void trimList(List<?> l, int keep) {
         try {
             @SuppressWarnings("unchecked")
             List<Object> raw = (List<Object>) l;
@@ -236,7 +237,7 @@ public final class ShelfClean {
         }
     }
 
-    public static List<?> titleListOf(Object ad, int count) {
+    private static List<?> titleListOf(Object ad, int count) {
         for (java.lang.reflect.Field f : ad.getClass().getDeclaredFields()) {
             if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
                     || !List.class.isAssignableFrom(f.getType())) {
@@ -325,7 +326,7 @@ public final class ShelfClean {
     }
 
     /** 收掉一条按钮横栏；横栏和列表混在同一个容器里时，只收按钮各自那一组。 */
-    public static void collapseButtonRow(ViewGroup g, String name, String... words) {
+    private static void collapseButtonRow(ViewGroup g, String name, String... words) {
         if (words == null || words.length == 0) {
             return;
         }
@@ -513,7 +514,7 @@ public final class ShelfClean {
     }
 
     /** 宿主给这一项的类型号；宿主没有这个方法就返回 null（表示只能退回「多数派」判据）。 */
-    public static Integer typeOf(Object item) {
+    private static Integer typeOf(Object item) {
         try {
             for (Class<?> c = item.getClass(); c != null; c = c.getSuperclass()) {
                 for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
@@ -535,12 +536,12 @@ public final class ShelfClean {
      * 10 = 加本地书入口（createAddLocalBook），5 = 用户引导卡（BSUserGuideModel）；书是别的值。
      * 只有这两种才删 —— 下标万一错位也只会删失败，不会把一本书从列表里抹掉。
      */
-    public static boolean isEntranceType(int t) {
+    private static boolean isEntranceType(int t) {
         return t == 10 || t == 5;
     }
 
     /** 删不掉时的一行现场：每个候选列表叫什么、多长、各项的类型号。只跟着「删不掉」打一次。 */
-    public static String describe(ArrayList<Object[]> cands, int pos, int count) {
+    private static String describe(ArrayList<Object[]> cands, int pos, int count) {
         StringBuilder sb = new StringBuilder("{pos=").append(pos).append(" count=").append(count);
         for (Object[] c : cands) {
             java.lang.reflect.Field f = (java.lang.reflect.Field) c[0];
@@ -555,7 +556,7 @@ public final class ShelfClean {
         return sb.append('}').toString();
     }
 
-    public static void undroppable(Object ad, String why) {
+    private static void undroppable(Object ad, String why) {
         if (!UNDROPPABLE.containsKey(ad)) {
             UNDROPPABLE.put(ad, Boolean.TRUE);
             Log.i("[书架] 这类列表删不掉（" + why + "），保持收起：" + shortName(ad.getClass().getName()));

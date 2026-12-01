@@ -26,7 +26,7 @@ public final class TextRules {
     }
 
     /** 阅读页底部那条：发讨论 + 圈子。 */
-    public static final String[] READER_ROW = {"发讨论", "圈子"};
+    private static final String[] READER_ROW = {"发讨论", "圈子"};
 
     /**
      * 这个节点在不在阅读页里。
@@ -34,7 +34,7 @@ public final class TextRules {
      * 每扫一个 TextView 就要判一次（一页几百个），而判据只是 Activity 的类名，
      * 跟具体控件无关，所以按 Activity 缓存：一次页面内只做一次 Context 溯源 + 类名判断。
      */
-    public static final WeakHashMap<Activity, Boolean> READER_ACT = new WeakHashMap<Activity, Boolean>();
+    private static final WeakHashMap<Activity, Boolean> READER_ACT = new WeakHashMap<Activity, Boolean>();
 
     public static void ruleText(TextView tv, String t) {
         // 阅读页底部那条：发讨论 / 圈子（书架 tab 上也有个「圈子」，靠 inReader 区分开）
@@ -107,7 +107,7 @@ public final class TextRules {
         }
     }
 
-    public static boolean inReader(View v) {
+    private static boolean inReader(View v) {
         Activity a = activityOf(v.getContext());
         if (a == null) {
             a = Sweeper.currentActivity();
